@@ -49,9 +49,11 @@ $('account').onclick = async () => {
 const doll = TEMPLATES[0];
 $('wipe-line').src = templateURL(doll, false); $('wipe-color').src = templateURL(doll, true);
 $('wipe-range').oninput = e => $('wipe').style.setProperty('--p', e.target.value + '%');
-$('tpl-grid').append(...TEMPLATES.map(t => {
-  const a = el('img', { alt: '', src: templateURL(t, false) }), c = el('img', { alt: '', className: 'c', src: templateURL(t, true) });
-  const b = el('button', { className: 'open' }, el('span', { className: 'pic' }, a, c), el('b', { textContent: t.name }), el('small', { textContent: t.note }));
+// gambar contoh baru dibuat saat kartunya hampir terlihat, supaya beranda cepat terbuka
+const peek = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { peek.unobserve(e.target); e.target.draw(); } }), { rootMargin: '600px' });
+for (const [id, set] of [['tpl-pojok', 'pojok'], ['tpl-dunia', 'dunia'], ['tpl-grid', undefined]]) $(id).append(...TEMPLATES.filter(t => t.set === set).map(t => {
+  const pic = el('span', { className: 'pic' }), b = el('button', { className: 'open' }, pic, el('b', { textContent: t.name }), el('small', { textContent: t.note }));
+  peek.observe(Object.assign(b, { draw: () => pic.append(el('img', { alt: '', src: templateURL(t, false) }), el('img', { alt: '', className: 'c', src: templateURL(t, true) })) }));
   b.onclick = () => openTemplate(t); return el('div', { className: 'card' }, b);
 }));
 $('go-doll').onclick = () => openTemplate(doll);
@@ -297,7 +299,21 @@ eng.overlay = c => {
 
 /* ---------- warna ---------- */
 const PAL = {
+  'Semua (224)': '',
   'Rumah boneka': '#ee5a52 #ff8f6b #ffb067 #ffd23f #fff0b8 #f27ba5 #ffb7cf #ffd9e6 #8f7fe0 #b79ce0 #3d5a98 #7cc6e8 #cfeefa #7ed0c0 #6cbf6a #a5dc86 #a8703f #e6b980 #fff3e0 #5b6478 #2a2233 #8a8396 #c9ccd6 #ffffff',
+  'Little corner': '#ee7d72 #f7a89e #fbd3de #f3a3b8 #f2a066 #f3c9a0 #f7c65b #fff0b8 #a9cf8c #c6e2a8 #6aae72 #7ec3b4 #b6ded3 #cfe9f5 #8fb8e8 #4f5f9c #b7a0de #dcd6f2 #8a7f9c #5b5470 #a8754c #c98f5e #e6b98a #fff1de',
+  'Bunga': '#fde4ec #f9b4c8 #f07fa6 #d94a7e #a82456 #ffd9c7 #ff9f80 #ee5f4f #c0332f #fff3b0 #ffd84d #f2a81d #e6d6f7 #bb97e0 #8456b8 #553082 #cfe0fb #86a9ec #4a68c4 #dcefc4 #9cc973 #5b9a4b #2f6238 #fffdf8',
+  'Sakura': '#fff5f7 #fde3ea #fbd0de #f7b9cd #f29bb8 #ee8fb4 #d96b95 #b34a73 #7d3150 #f6e6ee #e3c9da #c9a5c4 #a583a8 #cfe4f6 #a9c8e6 #8fa3d4 #6f7fae #dcebc6 #a9cf8c #7fa66a #e0675c #8a6248 #5a4038 #fffaf2',
+  'Laut': '#e9f7fb #c4e8f2 #93d3e6 #5bb8d6 #2e95bd #1b7199 #124f75 #0c2f4d #d3f3ec #9fe0d2 #5cc4b4 #2f9c91 #1b6f6c #f7dda6 #e9c98c #cfa468 #ff8f7a #ee5a52 #ffb7a8 #f7c65b #b79ce0 #6a5bb0 #5b6478 #ffffff',
+  'Musim gugur': '#fbe9cf #f3cf9c #e8a95b #d98232 #bf5f1f #96421a #f7c948 #e0a100 #a87400 #e2573b #b93425 #7e1f1f #d8c98f #a99a4c #74702f #4a4d22 #c98f5e #9a6238 #6b3f24 #432616 #8c5a6b #5e3a4e #efe3d3 #fffaf2',
+  'Permen': '#ff5fa2 #ff8cc3 #ffb9dc #ffe1f0 #ff6b6b #ff9e7a #ffc59e #ffe9d1 #ffd400 #ffe45c #fff3a8 #b5e655 #7ed957 #c9f7b5 #3ddbc0 #8ff0df #3fc1ff #8fdcff #cdf1ff #6f8cff #a9b8ff #a66bff #d2b0ff #ffffff',
+  'Neon': '#ff1744 #ff4081 #ff00aa #e040fb #aa00ff #7c4dff #3d5afe #2979ff #00b0ff #00e5ff #1de9b6 #00e676 #76ff03 #c6ff00 #eeff41 #ffea00 #ffc400 #ff9100 #ff3d00 #ff6e6e #101018 #2b2b3a #b8b8c8 #ffffff',
+  'Vintage': '#f4ead5 #e8d5b0 #d9b779 #c4933f #8f6a2a #e7b7a0 #cf8469 #a9523f #73322a #dcae9f #b97f7f #8a5560 #c5cfae #98a881 #68795a #3f4f3e #b4cbc9 #7fa3a3 #4c7377 #2c4a52 #8c86a3 #5a5570 #3b332c #fffaf0',
+  'Batik Nusantara': '#f6ead2 #e7cf9f #cfa862 #a9772f #7a4b1c #4c2a12 #2b170b #8c2f1b #b9432a #d9714a #1f2d52 #34508c #6483bd #a9bfe0 #1f5245 #3d7f66 #86b596 #d9a514 #f3cd57 #6a2747 #9c4a73 #d79db6 #58504a #fffdf6',
+  'Buah': '#ff4d4f #ff7a75 #c21f3a #7a1230 #ff9f1c #ffc15e #e07a00 #ffe14d #fff6a8 #d9c400 #b7dd4f #7fb800 #4f7f12 #2b4a14 #ff9ab0 #ffd0d8 #7b4fa3 #4f2d73 #b58fd6 #4a5fb5 #8a5a34 #c99763 #f3e2c4 #ffffff',
+  'Kopi dan kue': '#fffaf2 #fbeedb #f3dcbc #e6c08f #d49c5f #b87a3f #935a2b #6e3f1f #4b2915 #2e190e #fde4e4 #f7b9b9 #e57f84 #c04a55 #fff0b8 #f7d06a #e9a83a #dcecc8 #a7c98a #7a9f62 #cfe0ea #9db8c9 #7f7068 #c9bdb2',
+  'Malam': '#0b1026 #141c3f #22305f #344a87 #4f6db3 #7d9ad6 #b3c7ee #1c1236 #35205c #553687 #8159b8 #b08fdc #dcc9f2 #0f2f3a #1e5461 #3d8a94 #86c5c7 #fff6c8 #ffe07a #f7b23b #d9774a #4a4a5e #8b8ba3 #f4f4fb',
+  'Logam dan permata': '#fff3c4 #f0cf65 #d4a017 #9a6f0a #5e430a #f4f5f8 #c9ccd6 #9498a6 #5f6372 #33363f #f3cdb8 #d6936f #a55d3d #6d3520 #e0115f #9b0b3f #0f52ba #0a2f73 #50c878 #1c7a45 #9966cc #5b2f8f #40e0d0 #ffffff',
   'Pastel': '#ffc9d6 #ffd8c2 #ffe9b8 #f7f3b5 #d6efc2 #bfe8d4 #bfe6f0 #c5d8f7 #d2cbf5 #e8c9ef #f7cfe3 #f4e3d3 #ff9fb5 #ffb996 #ffd77d #b9e09a #8fd6b8 #8dcde0 #96b8ee #b0a2ea #d49fe0 #e8dcd0 #cbbfd1 #ffffff',
   'Senja': '#2b1b4d #4b2a7b #7a3b9c #b1489f #e0568c #f97068 #ff9455 #ffb84d #ffdb70 #fff1b0 #1d3b6f #2f6690 #58a4b0 #a9d6d5 #5c2c3f #93385f #c75146 #e88d67 #f3c9a5 #453750 #0e1b3d #6f5e76 #d7c4d3 #ffffff',
   'Hutan': '#1f3d2b #2f5d3a #47803f #6cab4e #a0cc6a #d6e8a0 #3a5a40 #588157 #a3b18a #dad7b8 #5b3a21 #8a5a34 #b98652 #dfb98a #f2dfc2 #c44536 #e2773d #f2b04a #7b5e9e #4a7fa5 #97c1d9 #2d2a26 #7d776c #ffffff',
@@ -307,6 +323,9 @@ const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), rgbHex 
 const lum = h => { const [r, g, b] = hexRGB(h); return r * .299 + g * .587 + b * .114; };
 const rgbHsv = ([r, g, b]) => { const M = Math.max(r, g, b), d = M - Math.min(r, g, b); let h = 0; if (d) h = M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, M ? d / M : 0, M / 255]; };
 const hsvRgb = (h, s, v) => [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255); });
+// Palet lengkap: 24 rona, lalu cokelat, kulit, dan abu-abu. Tiap baris 8 warna dari muda ke tua.
+PAL['Semua (224)'] = [...Array.from({ length: 24 }, (_, i) => [[.13, 1], [.28, 1], [.46, .98], [.68, .95], [.88, .88], [.92, .68], [.92, .48], [.88, .3]].map(([s, v]) => rgbHex(hsvRgb(i * 15, s, v)))).flat(),
+  '#f7e6d2 #e8c9a4 #d3a574 #b98250 #966238 #724626 #4f2e18 #331c0e #ffe9dc #fbd2b9 #f0b48f #dc9168 #be7049 #95502f #6b361f #42200f #f3efe6 #dcd5c6 #bdb5a3 #988f7d #766e5f #575045 #3a352e #211e1a #ffffff #e6e6ea #c8c8d0 #a4a4b0 #7d7d8b #585866 #33333f #000000'].join(' ');
 let hsv = [0, 0, 1];
 const swatch = (c, name) => { const b = el('button', { title: c }); b.setAttribute('aria-label', name || 'Warna ' + c); b.style.setProperty('--c', c); b.onclick = () => setColor(c); return b; };
 function drawMix() { const a = hexRGB(state.a), b = hexRGB(state.b); $('mix').replaceChildren(...Array.from({ length: 8 }, (_, i) => swatch(rgbHex(mixRGB(a, b, i / 7, eng.pigment)), 'Campuran ' + (i + 1)))); }
