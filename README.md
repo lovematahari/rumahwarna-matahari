@@ -44,7 +44,7 @@ Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email 
 
 ## Pintasan
 
-F isi, G gradasi, B spidol, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.
+F isi, G gradasi, B marker alkohol, M marker akrilik, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.
 
 ## Tencent Cloud (Lighthouse atau CVM, Ubuntu)
 

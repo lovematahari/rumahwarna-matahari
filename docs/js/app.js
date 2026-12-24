@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const ICON = {
   back: 'M15 5l-7 7 7 7', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', swap: 'M4 8h15l-4-4M20 16H5l4 4',
-  isi: 'M4 12l8-8 8 8-8 8zM4 12h16M21 16c1.5 2 1.5 4 0 4s-1.5-2 0-4M9 7L6 3', gradasi: 'M4 4h16v16H4zM8 4v16M11 4v16M14.5 7v2M14.5 13v2M18 9v2M18 15v2', marker: 'M9 14l9-10 3 3-10 9zM9 14l-3 1-3 6 6-2 2-3', pensil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', cat: 'M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11zM9 14a3 3 0 003 3', airbrush: 'M9 10h7v11H9zM10 10V6h5v4M6 4h.01M3 7h.01M3 3h.01M6 8h.01', blend: 'M9 15a6 6 0 110-12 6 6 0 010 12zM15 21a6 6 0 110-12 6 6 0 010 12z',
+  isi: 'M4 12l8-8 8 8-8 8zM4 12h16M21 16c1.5 2 1.5 4 0 4s-1.5-2 0-4M9 7L6 3', gradasi: 'M4 4h16v16H4zM8 4v16M11 4v16M14.5 7v2M14.5 13v2M18 9v2M18 15v2', alkohol: 'M9 14l9-10 3 3-10 9zM9 14l-3 1-3 6 6-2 2-3', akrilik: 'M8 3h8v9H8zM8 12l1.5 4h5l1.5-4M10.5 16v3l3 2v-5', pensil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', cat: 'M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11zM9 14a3 3 0 003 3', airbrush: 'M9 10h7v11H9zM10 10V6h5v4M6 4h.01M3 7h.01M3 3h.01M6 8h.01', blend: 'M9 15a6 6 0 110-12 6 6 0 010 12zM15 21a6 6 0 110-12 6 6 0 010 12z',
   hapus: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', pena: 'M4 20c3-9 6-2 9-9 2-5 4-7 7-7M3 20h2', hapusgaris: 'M3 18c4-6 6 2 9-3M13 13l5-5 4 4-5 5h-3l-2-2z', pipet: 'M13 6l5 5M10 9l6 6M4 20l1-4 8-8 3 3-8 8zM16 8l3-3', geser: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"${n === 'menu' ? ' stroke-width="4"' : ''}/></svg>`;
@@ -186,8 +186,8 @@ $('menu').onclick = async () => {
 };
 
 /* ---------- alat ---------- */
-const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['marker', 'Spidol', 'b'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
-const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', pipet: 'Ketuk gambar untuk mengambil warnanya' };
+const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
+const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', pipet: 'Ketuk gambar untuk mengambil warnanya' };
 const state = { tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
 if (!LIST.some(t => t && t[0] === state.tool)) state.tool = 'isi';
 $('tools').append(...LIST.map(t => {
@@ -234,7 +234,7 @@ function setColor(hex, from) {
   for (const k of ['a', 'b']) { const e = $('c' + k); e.style.setProperty('--c', state[k]); e.style.setProperty('--t', lum(state[k]) > 140 ? '#2a2233' : '#fff'); e.setAttribute('aria-pressed', state.slot === k); }
   $('chip').style.setProperty('--c', state.a); if (from !== 'hex') $('hex').value = hex; if (from !== 'hue') $('hue').value = hsv[0];
   $('sv').style.setProperty('--h', `hsl(${hsv[0]} 100% 50%)`); $('sv').setAttribute('aria-valuetext', hex); const d = $('sv').firstElementChild; d.style.left = hsv[1] * 100 + '%'; d.style.top = (1 - hsv[2]) * 100 + '%'; d.style.background = hex;
-  drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet'].includes(state.tool)) setTool('marker');
+  drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet'].includes(state.tool)) setTool('alkohol');
 }
 $('ca').onclick = () => { state.slot = 'a'; setColor(state.a); }; $('cb').onclick = () => { state.slot = 'b'; setColor(state.b); };
 $('cswap').onclick = () => { [state.a, state.b] = [state.b, state.a]; setColor(state[state.slot]); };

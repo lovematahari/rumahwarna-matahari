@@ -15,7 +15,9 @@ export function mixRGB(a, b, t, pigment = true) {
 }
 
 export const TOOLS = {
-  marker:   { size: 46, op: 100, hard: .92, space: .12, mode: 'max' },
+  // Marker basah. ink: porsi tinta baru saat bertemu warna lama, melt: lebar peralihan setelah meresap, bleed: jauh rembesan (kali jari-jari)
+  alkohol:  { size: 70, op: 85, space: .1, mode: 'wet', ink: .7, melt: .46, bleed: 1.2 },
+  akrilik:  { size: 60, op: 100, space: .1, mode: 'wet', ink: .94, melt: .28, bleed: .8 },
   pensil:   { size: 26, op: 70, hard: .35, space: .14, mode: 'build', flow: .3, grain: true },
   cat:      { size: 90, op: 45, hard: .72, space: .12, mode: 'max' },
   airbrush: { size: 180, op: 60, hard: 0, space: .14, mode: 'build', flow: .17 },
@@ -84,6 +86,17 @@ function erode(src, w, h, r) {
   return out;
 }
 
+const LIN = new Float32Array(256).map((_, i) => i);
+const BLK = 32;                 // ukuran petak rembesan marker
+const DITHER = new Float32Array(4096).map(() => Math.random() - .5);   // cegah garis-garis pada gradasi halus
+function blur3(g, w, h) {         // tiga kali kabur kotak 3x3
+  for (let p = 0; p < 3; p++) for (const [n, m, a, b] of [[w, h, 1, w], [h, w, w, 1]]) {
+    const t = new Float32Array(g.length);
+    for (let l = 0; l < m; l++) for (let i = 0; i < n; i++) { const k = l * b + i * a; t[k] = g[k] + (i ? g[k - a] : 0) + (i < n - 1 ? g[k + a] : 0); }
+    g = t;
+  }
+  return g;
+}
 const GRAIN = (() => {          // tekstur kertas 256x256 untuk pensil
   const g = new Float32Array(65536); let s = 7;
   for (let i = 0; i < 65536; i++) { s = (s * 16807) % 2147483647; g[i] = s / 2147483647; }
@@ -225,6 +238,7 @@ export class Engine {
   dab(cx, cy, p) {
     const s = this.st, { T, region } = s, w = this.w, r = Math.max(.5, s.r * (.35 + .65 * p));
     if (T.mode === 'smudge') return this.smudge(cx, cy, r, p);
+    if (T.mode === 'wet') return this.wet(cx, cy, r);
     const x0 = Math.max(0, Math.floor(cx - r - 1)), y0 = Math.max(0, Math.floor(cy - r - 1));
     const x1 = Math.min(w, Math.ceil(cx + r + 1)), y1 = Math.min(this.h, Math.ceil(cy + r + 1));
     if (x1 <= x0 || y1 <= y0) return;
@@ -253,6 +267,101 @@ export class Engine {
       px[o + 3] = Math.round(oa * 255);
     }
     s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1);
+  }
+  // Marker: di kertas kosong tepinya tajam dan rata; di atas warna lain tintanya larut dan tepinya melebur.
+  // cov menyimpan jarak terdalam dari tepi goresan, jadi satu goresan tidak pernah belang walau digosok berulang.
+  wet(cx, cy, r) {
+    const s = this.st, { region } = s, w = this.w, lab = region ? this.labels() : null, R = r + .5, cov = this.cov, B = this.basePx;
+    const x0 = Math.max(0, Math.floor(cx - r - 1)), y0 = Math.max(0, Math.floor(cy - r - 1));
+    const x1 = Math.min(w, Math.ceil(cx + r + 1)), y1 = Math.min(this.h, Math.ceil(cy + r + 1));
+    if (x1 <= x0 || y1 <= y0) return;
+    const fade = Math.max(1.3, s.r * .5);
+    for (let y = y0; y < y1; y++) for (let x = x0, i = y * w + x0; x < x1; x++, i++) {
+      if (lab && lab[i] !== region) continue;
+      const dx = x + .5 - cx, dy = y + .5 - cy, din = R - Math.sqrt(dx * dx + dy * dy);
+      if (din <= cov[i]) continue;
+      cov[i] = din;
+      const edge = Math.min(1, din / 1.3), wet = Math.min(1, B[i * 4 + 3] / 196);
+      let q = Math.min(1, din / fade); q = q * q * (3 - 2 * q);
+      this.stain(x, y, i, edge * (1 - wet) + Math.min(edge, q) * wet);
+    }
+    s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1);
+  }
+  // Satu piksel: tujuan = tinta baru + rembesan (halus di mana pun); t = seberapa jauh warna lama diganti tujuan itu.
+  stain(x, y, i, t) {
+    const s = this.st, T = s.T, px = this.px, B = this.basePx, enc = this.pigment ? LOG : LIN;
+    const cell = s.cell ||= Math.max(1, Math.round(s.r * T.bleed / 3));
+    const u = Math.max(0, (x + .5) / cell - .5), v = Math.max(0, (y + .5) / cell - .5), ui = Math.floor(u), vi = Math.floor(v), bx = Math.floor(ui / BLK), by = Math.floor(vi / BLK);
+    if (s.bx !== bx || s.by !== by) { s.bx = bx; s.by = by; s.bl = this.soak(bx, by, cell); }
+    const bl = s.bl, fx = u - ui, fy = v - vi, k = ((vi - by * BLK) * (BLK + 1) + ui - bx * BLK) * 4, k2 = k + (BLK + 1) * 4;
+    const a = (1 - fx) * (1 - fy), c = fx * (1 - fy), d = (1 - fx) * fy, e = fx * fy;
+    const wa = bl[k + 3] * a + bl[k + 7] * c + bl[k2 + 3] * d + bl[k2 + 7] * e, o = i * 4, ba = B[o + 3] / 255;
+    const ta = (1 - (1 - s.op) * (1 - wa)) * t, oa = ta + ba * (1 - t); if (oa <= 0) return;
+    const f = ta / oa, m = 1 - T.ink, z = wa > .002 ? DITHER[(y & 63) * 64 + (x & 63)] : 0;
+    for (let n = 0; n < 3; n++) {
+      const c0 = enc[s.color[n]], old = bl[k + n] * a + bl[k + 4 + n] * c + bl[k2 + n] * d + bl[k2 + 4 + n] * e;   // sudah dikali wa
+      const q = enc[B[o + n]] * (1 - f) + (c0 + (old - c0 * wa) * m) * f;
+      px[o + n] = (this.pigment ? unlog(q) : q) + z;
+    }
+    px[o + 3] = Math.round(oa * 255);
+  }
+  // Saat marker diangkat tintanya meresap: batas goresan di atas warna lama dikaburkan, jadi sambungan dan belang hilang.
+  settle() {
+    const s = this.st, { region, T } = s, { w, h, cov, basePx: B } = this, lab = region ? this.labels() : null, b = s.box; if (!b) return;
+    const cell = Math.max(1, Math.round(s.r * T.melt), Math.ceil(Math.sqrt((b.x1 - b.x0) * (b.y1 - b.y0) / 3e5))), pad = cell * 4;
+    const x0 = Math.max(0, b.x0 - pad), y0 = Math.max(0, b.y0 - pad), x1 = Math.min(w, b.x1 + pad), y1 = Math.min(h, b.y1 + pad);
+    const N = Math.ceil((x1 - x0) / cell) + 1, M = Math.ceil((y1 - y0) / cell) + 1; let g = new Float32Array(N * M), n = new Float32Array(N * M), any = false;
+    const step = Math.max(1, cell >> 2);
+    for (let y = y0; y < y1; y += step) for (let x = x0, r = Math.floor((y - y0) / cell) * N; x < x1; x += step) {
+      const i = y * w + x; if (lab && lab[i] !== region) continue;
+      const on = Math.min(1, cov[i] / 1.3), a = B[i * 4 + 3] / 255; if (a) any = true; if (!on && !a) continue;
+      const q = r + Math.floor((x - x0) / cell); g[q] += on; n[q] += Math.max(on, a);
+    }
+    if (!any) return;                                  // semuanya kertas kosong: tidak ada yang perlu melebur
+    g = blur3(g, N, M); n = blur3(n, N, M);
+    for (let y = y0; y < y1; y++) {
+      const v = Math.max(0, (y - y0 + .5) / cell - .5), j = Math.min(M - 2, Math.floor(v)), fy = v - j;
+      for (let x = x0, i = y * w + x0; x < x1; x++, i++) {
+        if (lab && lab[i] !== region) continue;
+        const ba = B[i * 4 + 3]; if (!ba) continue;
+        const u = Math.max(0, (x - x0 + .5) / cell - .5), k = Math.min(N - 2, Math.floor(u)), fx = u - k, q = j * N + k;
+        const a = (1 - fx) * (1 - fy), c = fx * (1 - fy), d = (1 - fx) * fy, e = fx * fy, den = n[q] * a + n[q + 1] * c + n[q + N] * d + n[q + N + 1] * e;
+        let t = den > 0 ? Math.min(1, (g[q] * a + g[q + 1] * c + g[q + N] * d + g[q + N + 1] * e) / den) : 0;
+        t = t * t * (3 - 2 * t); if (t < .004 && !cov[i]) continue;
+        const wet = Math.min(1, ba / 196); this.stain(x, y, i, Math.min(1, cov[i] / 1.3) * (1 - wet) + t * wet);
+      }
+    }
+    this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1);
+  }
+  // Rembesan: versi kabur dari warna sebelum goresan, dihitung per petak hanya saat dilewati dan hanya dari bidang yang sama.
+  soak(bx, by, cell) {
+    const s = this.st, cache = s.soak ||= new Map(), key = by * 4096 + bx, hit = cache.get(key); if (hit) return hit;
+    const { basePx: B, w, h } = this, region = s.region, lab = region ? this.labels() : null, enc = this.pigment ? LOG : LIN;
+    const P = 6, N = BLK + 1 + P * 2, step = Math.max(1, cell >> 2), gx = bx * BLK - P, gy = by * BLK - P;
+    let g = new Float32Array(N * N * 5);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const o = (j * N + i) * 5, X = (gx + i) * cell, Y = (gy + j) * cell;
+      for (let y = Math.max(0, Y); y < Math.min(h, Y + cell); y += step) for (let x = Math.max(0, X); x < Math.min(w, X + cell); x += step) {
+        const q = y * w + x; if (lab && lab[q] !== region) continue;
+        g[o + 4]++; const a = B[q * 4 + 3] / 255; if (!a) continue;
+        g[o] += enc[B[q * 4]] * a; g[o + 1] += enc[B[q * 4 + 1]] * a; g[o + 2] += enc[B[q * 4 + 2]] * a; g[o + 3] += a;
+      }
+    }
+    for (let pass = 0; pass < 3; pass++) for (const [ma, mi] of [[N, 1], [1, N]]) {   // tiga kali kabur kotak = mendekati Gauss
+      const t = new Float32Array(g.length);
+      for (let l = 0; l < N; l++) for (let c = 0; c < 5; c++) {
+        let sum = 0; const at = i => i < 0 || i >= N ? 0 : g[(l * ma + i * mi) * 5 + c];
+        for (let i = 0; i <= 1; i++) sum += at(i);
+        for (let i = 0; i < N; i++) { sum += at(i + 2); t[(l * ma + i * mi) * 5 + c] = sum; sum -= at(i - 2); }
+      }
+      g = t;
+    }
+    const out = new Float32Array((BLK + 1) * (BLK + 1) * 4);
+    for (let j = 0; j <= BLK; j++) for (let i = 0; i <= BLK; i++) {
+      const o = ((j + P) * N + i + P) * 5, k = (j * (BLK + 1) + i) * 4, n = g[o + 4]; if (!n) continue;
+      for (let c = 0; c < 4; c++) out[k + c] = g[o + c] / n;
+    }
+    cache.set(key, out); return out;
   }
   // Blend: kuas membawa warna yang dilewati lalu mencampurnya dengan warna di bawah kuas.
   smudge(cx, cy, r, p) {
@@ -300,6 +409,7 @@ export class Engine {
   end() {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
+    if (s.T.mode === 'wet') this.settle();
     this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line);
   }
   cancel() {
