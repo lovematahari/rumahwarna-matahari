@@ -5,7 +5,7 @@
 <title>rumahwarna-matahari</title>
 <meta name="claude:search" content="A digital coloring book in Indonesian, similar to Sketchbook or Procreate coloring apps. People pick a detailed line drawing such as a dollhouse, bakery or mandala, upload their own picture or draw lines, then paint with marker, pencil, watercolor, airbrush, blend and gradient tools that stay inside the lines. It has zoom, undo and a personal library of saved works.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Chewy&family=Pacifico&family=Patrick+Hand&family=Nunito+Sans:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -61,7 +61,11 @@
   <nav id="tools" aria-label="Alat gambar"></nav>
   <div id="stage">
     <canvas id="canvas" aria-label="Kanvas mewarnai"></canvas>
+    <label class="tg" id="o-pen"><input id="pen" type="checkbox" checked><span>Pensil</span></label>
     <div id="zoom"><button id="zout" class="ib" aria-label="Perkecil"></button><button id="zfit" aria-label="Paskan ke layar">100%</button><button id="zin" class="ib" aria-label="Perbesar"></button></div>
+    <div id="shapes" hidden>
+      <div id="sh-list" role="group" aria-label="Bentuk garis"></div>
+    </div>
     <p id="toast" role="status"></p>
   </div>
   <div id="opts">
@@ -70,6 +74,12 @@
     <label class="sl" id="o-size">Ukuran <output id="size-out"></output><input id="size" type="range" min="0" max="100" step=".5"></label>
     <label class="sl" id="o-op"><span id="op-name">Kepekatan</span> <output id="op-out"></output><input id="op" type="range" min="5" max="100"></label>
     <label class="tg" id="o-guard"><input id="guard" type="checkbox" checked><span>Jaga garis</span></label>
+    <div id="sh-act" hidden><button id="sh-no" class="btn">Batal</button><button id="sh-ok" class="btn main">Pasang</button><span>Geser titiknya untuk mengubah bentuk</span></div>
+    <div id="o-text" hidden>
+      <label class="sl">Ukuran <input id="tx-size" type="range" min="24" max="700"></label>
+      <label class="sl">Putar <input id="tx-rot" type="range" min="-90" max="90"></label>
+      <button id="tx-edit" class="btn">Ubah</button><button id="tx-ok" class="btn main">Pasang</button>
+    </div>
   </div>
   <aside id="panel" aria-label="Warna">
     <div class="ab" role="group" aria-label="Dua warna aktif">
@@ -118,6 +128,18 @@
 <dialog id="d-new"><form method="dialog">
   <h2>Gambar sendiri</h2><p>Pilih bentuk kertas. Kamu mulai dengan pena garis, lalu warnai.</p>
   <div class="papers"><button value="2000x1500"><i style="aspect-ratio:4/3;width:84px"></i>Mendatar</button><button value="1700x1700"><i style="aspect-ratio:1;width:68px"></i>Kotak</button><button value="1500x2000"><i style="aspect-ratio:3/4;width:60px"></i>Tegak</button></div>
+  <button type="button" class="ib x" data-close aria-label="Tutup"></button>
+</form></dialog>
+
+<dialog id="d-text"><form method="dialog">
+  <h2>Tulis teks</h2>
+  <label>Nama atau kata-kata <textarea id="tx" rows="2" maxlength="120" placeholder="Matahari"></textarea></label>
+  <div class="fonts" id="tx-fonts" role="radiogroup" aria-label="Bentuk huruf"></div>
+  <div class="seg" role="radiogroup" aria-label="Jenis teks">
+    <label><input type="radio" name="tstyle" id="ts-isi" value="isi" checked><span>Langsung berwarna</span></label>
+    <label><input type="radio" name="tstyle" id="ts-garis" value="garis"><span>Garis untuk diwarnai</span></label>
+  </div>
+  <button class="btn main" id="tx-go" value="ok">Taruh di gambar</button>
   <button type="button" class="ib x" data-close aria-label="Tutup"></button>
 </form></dialog>
 

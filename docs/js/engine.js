@@ -196,6 +196,7 @@ export class Engine {
       else c.arc(k.x, k.y, Math.max(2, k.r * v.s), 0, 7);
       c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.9)'; c.stroke(); c.lineWidth = 1.25; c.strokeStyle = '#1c1428'; c.stroke();
     }
+    if (this.overlay) { c.setTransform(d, 0, 0, d, 0, 0); this.overlay(c); }
   }
 
   /* ---------- goresan ---------- */
@@ -438,6 +439,21 @@ export class Engine {
       if (xx < x0) x0 = xx; if (xx >= x1) x1 = xx + 1; if (yy < y0) y0 = yy; if (yy >= y1) y1 = yy + 1;
     }
     const b = { x0, y0, x1, y1 }; this.push(b, true); this.commit(b, false); return true;
+  }
+  // Tempel gambar kecil (teks) di kotak b. outline: jadi garis sketsa yang bisa diwarnai; selain itu masuk lapisan warna.
+  stamp(cv, x, y, outline) {
+    const b = { x0: Math.max(0, x), y0: Math.max(0, y), x1: Math.min(this.w, x + cv.width), y1: Math.min(this.h, y + cv.height) };
+    if (b.x1 <= b.x0 || b.y1 <= b.y0) return false;
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, { px, ink } = this;
+    for (let yy = b.y0; yy < b.y1; yy++) for (let xx = b.x0; xx < b.x1; xx++) {
+      const k = ((yy - y) * cv.width + xx - x) * 4, a = d[k + 3] / 255; if (!a) continue;
+      const i = yy * this.w + xx, o = i * 4;
+      if (outline) { ink[i] = Math.round(ink[i] * (1 - a) + (255 - d[k]) * a); continue; }
+      const ba = px[o + 3] / 255, oa = a + ba * (1 - a);
+      for (let n = 0; n < 3; n++) px[o + n] = (d[k + n] * a + px[o + n] * ba * (1 - a)) / oa;
+      px[o + 3] = Math.round(oa * 255);
+    }
+    this.push(b, !outline, outline); this.commit(b, outline); return true;
   }
   clearColor() {
     this.px.fill(0); const b = { x0: 0, y0: 0, x1: this.w, y1: this.h };

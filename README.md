@@ -38,13 +38,15 @@ Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email 
 
 - `docs/js/engine.js` mesin gambar: peta bidang, kuas, blend, isi, undo, foto jadi sketsa
 - `docs/js/templates.js` sketsa bawaan. Tambah sketsa: tulis satu fungsi gambar, daftarkan di `TEMPLATES`
+- `docs/js/shapes.js` bentuk garis siap pakai (garis, lentur, lingkaran, kotak, segitiga, bintang, hati)
+- `docs/js/pens.js` gambar alat (pensil, marker, kuas) yang mengikuti kursor
 - `docs/js/store.js` penyimpanan (server ini, atau akun Claude saat dibuka sebagai artifact)
 - `docs/js/app.js` tampilan dan alat
 - `server.js` akun, sesi, library
 
 ## Pintasan
 
-F isi, G gradasi, B marker alkohol, M marker akrilik, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.
+F isi, G gradasi, B marker alkohol, M marker akrilik, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, T teks, N tampilkan alat, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.
 
 ## Tencent Cloud (Lighthouse atau CVM, Ubuntu)
 

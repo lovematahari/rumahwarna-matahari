@@ -1,13 +1,15 @@
 import { Engine, TOOLS, mixRGB, loadImage, pixels, toInk, guessKind } from './engine.js';
 import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
+import { drawPen } from './pens.js';
+import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles } from './shapes.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const ICON = {
   back: 'M15 5l-7 7 7 7', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', swap: 'M4 8h15l-4-4M20 16H5l4 4',
   isi: 'M4 12l8-8 8 8-8 8zM4 12h16M21 16c1.5 2 1.5 4 0 4s-1.5-2 0-4M9 7L6 3', gradasi: 'M4 4h16v16H4zM8 4v16M11 4v16M14.5 7v2M14.5 13v2M18 9v2M18 15v2', alkohol: 'M9 14l9-10 3 3-10 9zM9 14l-3 1-3 6 6-2 2-3', akrilik: 'M8 3h8v9H8zM8 12l1.5 4h5l1.5-4M10.5 16v3l3 2v-5', pensil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', cat: 'M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11zM9 14a3 3 0 003 3', airbrush: 'M9 10h7v11H9zM10 10V6h5v4M6 4h.01M3 7h.01M3 3h.01M6 8h.01', blend: 'M9 15a6 6 0 110-12 6 6 0 010 12zM15 21a6 6 0 110-12 6 6 0 010 12z',
-  hapus: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', pena: 'M4 20c3-9 6-2 9-9 2-5 4-7 7-7M3 20h2', hapusgaris: 'M3 18c4-6 6 2 9-3M13 13l5-5 4 4-5 5h-3l-2-2z', pipet: 'M13 6l5 5M10 9l6 6M4 20l1-4 8-8 3 3-8 8zM16 8l3-3', geser: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+  hapus: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', pena: 'M4 20c3-9 6-2 9-9 2-5 4-7 7-7M3 20h2', hapusgaris: 'M3 18c4-6 6 2 9-3M13 13l5-5 4 4-5 5h-3l-2-2z', pipet: 'M13 6l5 5M10 9l6 6M4 20l1-4 8-8 3 3-8 8zM16 8l3-3', teks: 'M5 7V4h14v3M12 4v16M9 20h6', geser: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"${n === 'menu' ? ' stroke-width="4"' : ''}/></svg>`;
 for (const [id, n] of Object.entries({ back: 'back', undo: 'undo', redo: 'redo', menu: 'menu', zin: 'plus', zout: 'minus', cswap: 'swap', cclose: 'x' })) $(id).innerHTML = icon(n);
@@ -85,11 +87,11 @@ async function refresh() {
 
 /* ---------- membuka karya ---------- */
 const eng = new Engine($('canvas'));
-let cur = null, dirty = false, saveT = 0, chain = Promise.resolve();
+let txt = null, shp = null, cur = null, dirty = false, saveT = 0, chain = Promise.resolve();
 const homeErr = m => ask('Tidak bisa dibuka', m, [['', 'Tutup', 1]]);
 
 function openWork(meta, data, tool) {
-  cur = { id: null, tpl: null, ...meta }; dirty = false; clearTimeout(saveT);
+  txt = shp = null; cur = { id: null, tpl: null, ...meta }; dirty = false; clearTimeout(saveT);
   $('home').hidden = true; $('editor').hidden = false; $('title').value = cur.title; $('m-ref').hidden = !cur.tpl; $('status').textContent = '';
   eng.vw = 0; eng.load(data); eng.resize(); $('gap').value = eng.gap; $('gap-out').textContent = eng.gap; setTool(tool || (TOOLS[state.tool]?.line ? 'isi' : state.tool));
   setTimeout(() => eng.labels(), 60);
@@ -133,7 +135,7 @@ addEventListener('drop', e => { e.preventDefault(); if (!$('home').hidden) start
 
 /* ---------- simpan ---------- */
 eng.onchange = edited => {
-  $('undo').disabled = !eng.undoStack.length; $('redo').disabled = !eng.redoStack.length;
+  $('undo').disabled = !txt && !shp && !eng.undoStack.length; $('redo').disabled = !eng.redoStack.length;
   if (!edited) return; markDirty();
 };
 function markDirty() {
@@ -157,6 +159,7 @@ function save(auto) {
   });
 }
 async function saveNow() {
+  placeText();
   await ready;
   if (store.offline) { toast('Server tidak tersambung. Unduh PNG lewat menu titik tiga.'); return false; }
   if (!store.user && store.mode !== 'claude' && !await signIn(true)) return false;
@@ -166,6 +169,7 @@ async function saveNow() {
 $('save').onclick = async () => { $('save').disabled = true; await saveNow(); $('save').disabled = false; };
 $('title').oninput = markDirty; $('title').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('back').onclick = async () => {
+  placeText();
   if (dirty) {
     if (store.user && store.canSave) { if (!await save(false) && await ask('Belum tersimpan', 'Perubahan terakhir gagal disimpan. Tetap keluar?', [['ya', 'Keluar'], ['', 'Tetap di sini', 1]]) !== 'ya') return; }
     else { const v = await ask('Simpan dulu?', 'Karyamu belum disimpan dan akan hilang kalau kamu keluar.', [['simpan', 'Simpan', 1], ['buang', 'Keluar saja'], ['', 'Batal']]); if (!v || (v === 'simpan' && !await saveNow())) return; }
@@ -175,6 +179,7 @@ $('back').onclick = async () => {
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
 $('menu').onclick = async () => {
+  placeText();
   const v = await show($('d-menu')), name = ($('title').value.trim() || 'karya').replace(/[\\/:*?"<>|]+/g, '-');
   if (v === 'ref') { $('ref-img').src = templateURL(cur.tpl, true); show($('d-ref')); }
   if (v === 'clear') eng.clearColor(), toast('Warna dihapus. Tekan urungkan untuk mengembalikan.');
@@ -186,19 +191,20 @@ $('menu').onclick = async () => {
 };
 
 /* ---------- alat ---------- */
-const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
-const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', pipet: 'Ketuk gambar untuk mengambil warnanya' };
+const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['teks', 'Teks', 't'], ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
+const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
 const state = { tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
 if (!LIST.some(t => t && t[0] === state.tool)) state.tool = 'isi';
 $('tools').append(...LIST.map(t => {
-  if (!t) return el('hr'); const b = el('button', { innerHTML: icon(t[0]) + `<span>${t[1]}</span>`, title: `${t[1]} (${t[2].toUpperCase()})` }); b.dataset.t = t[0]; b.onclick = () => { setTool(t[0]); if (TIP[t[0]] && TOOLS[t[0]]) toast(TIP[t[0]]); }; return b;
+  if (!t) return el('hr'); const b = el('button', { innerHTML: icon(t[0]) + `<span>${t[1]}</span>`, title: `${t[1]} (${t[2].toUpperCase()})` }); b.dataset.t = t[0]; b.onclick = () => { setTool(t[0]); if (t[0] === 'teks') { if (!txt) writeText(); return; } if (TIP[t[0]] && TOOLS[t[0]]) toast(TIP[t[0]]); }; return b;
 }));
 const cfg = () => state.sets[state.tool] ||= { size: TOOLS[state.tool].size, op: TOOLS[state.tool].op };
 const toSize = v => Math.round(2 * Math.pow(200, v / 100) * 10) / 10, fromSize = s => Math.log(s / 2) / Math.log(200) * 100;   // 2 sampai 400 px
 function setTool(t) {
+  if (t !== 'teks') placeText(); else placeShape();
   state.tool = t; mem.set('tool', t); const T = TOOLS[t];
   for (const b of $('tools').querySelectorAll('button')) { const on = b.dataset.t === t; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
-  $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line; $('tip').hidden = !!T; $('tip').textContent = TIP[t] || '';
+  $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line; textUI(); shapeUI(); $('tip').hidden = !!T || !!txt; $('tip').textContent = TIP[t] || '';
   if (T) { const c = cfg(); $('size').value = fromSize(c.size); $('op').value = c.op; $('op-name').textContent = t === 'blend' ? 'Kekuatan' : 'Kepekatan'; outs(); }
   $('canvas').className = t === 'geser' ? 'hand' : T ? '' : 'aim'; eng.cursor = null; eng.paint();
 }
@@ -209,9 +215,85 @@ $('op').oninput = e => { cfg().op = +e.target.value; outs(); mem.set('sets', sta
 $('guard').onchange = e => { eng.guard = e.target.checked; toast(eng.guard ? 'Warna dikunci di bidang tempat kamu mulai' : 'Warna bebas melewati garis'); };
 $('pigment').onchange = e => { eng.pigment = e.target.checked; drawMix(); };
 $('gap').oninput = e => $('gap-out').textContent = e.target.value; $('gap').onchange = e => { eng.setGap(+e.target.value); markDirty(); };
-$('undo').onclick = () => eng.undo(); $('redo').onclick = () => eng.redo();
+const undo = () => shp ? dropShape() : txt ? dropText() : eng.undo();
+$('undo').onclick = undo; $('redo').onclick = () => eng.redo();
 $('zin').onclick = () => eng.zoomAt(1.5); $('zout').onclick = () => eng.zoomAt(1 / 1.5); $('zfit').onclick = () => eng.fit();
 eng.onview = () => { $('zfit').textContent = Math.round(eng.view.s / (eng.minS * 2) * 100) + '%'; };
+
+/* ---------- teks ---------- */
+const FONTS = [['Fredoka', 600], ['Chewy', 400], ['Pacifico', 400], ['Patrick Hand', 400]];
+$('tx-fonts').append(...FONTS.map(([f], i) => { const r = el('input', { type: 'radio', name: 'tfont', id: 'tf-' + i, value: i, checked: !i }), s = el('span', { textContent: f === 'Patrick Hand' ? 'Tulisan' : 'Matahari' }); s.style.fontFamily = `"${f}", cursive`; r.setAttribute('aria-label', f); return el('label', {}, r, s); }));
+const fontOf = (t, size) => `${FONTS[t.font][1]} ${size}px "${FONTS[t.font][0]}", cursive`;
+function paintText(c, t, color) {
+  const lines = t.text.split('\n'), lh = t.size * 1.2;
+  c.save(); c.translate(t.x, t.y); c.rotate(t.rot * Math.PI / 180); c.font = fontOf(t, t.size); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  const each = fn => lines.forEach((l, i) => fn(l, (i - (lines.length - 1) / 2) * lh));
+  if (t.style === 'garis') { c.lineWidth = Math.max(8, Math.min(14, t.size * .06)); c.strokeStyle = '#000'; each((l, y) => c.strokeText(l, 0, y)); c.fillStyle = '#fff'; } else c.fillStyle = color;
+  each((l, y) => c.fillText(l, 0, y)); c.restore();
+  return { lines, lh };
+}
+function textBox(t) { const c = eng.cx; c.save(); c.font = fontOf(t, t.size); const l = t.text.split('\n'), w = Math.max(...l.map(s => c.measureText(s).width)); c.restore(); return [w + t.size * .5, l.length * t.size * 1.2 + t.size * .3]; }
+async function writeText(x, y) {
+  const old = txt; if (old) $('tx').value = old.text;
+  if (await show($('d-text')) !== 'ok' || !cur) return;
+  const text = $('tx').value.replace(/\s+$/, ''); if (!text.trim()) return;
+  const font = +document.querySelector('[name=tfont]:checked').value, style = $('ts-garis').checked ? 'garis' : 'isi';
+  await Promise.race([document.fonts.load(fontOf({ font }, 40), text).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+  if (!cur) return;
+  const mid = eng.toDoc(eng.vw / 2, eng.vh / 2);
+  txt = { rot: 0, size: 0, x: x ?? Math.min(eng.w, Math.max(0, mid[0])), y: y ?? Math.min(eng.h, Math.max(0, mid[1])), ...old, text, font, style };
+  if (!old) { txt.size = 200; txt.size = Math.max(24, Math.min(320, 200 * Math.min(eng.w * .8, eng.vw / eng.view.s * .7) / textBox(txt)[0])); }
+  $('tx-size').value = txt.size; $('tx-rot').value = txt.rot; setTool('teks'); toast('Geser teksnya, atur ukuran, lalu tekan Pasang');
+}
+function textUI() { $('o-text').hidden = !txt; if (txt) $('undo').disabled = false; else if (!shp) $('undo').disabled = !eng.undoStack.length; }
+function dropText() { txt = null; setTool('teks'); }
+function placeText() {
+  placeShape();
+  if (!txt) return; const t = txt; txt = null;
+  const [w, h] = textBox(t), a = t.rot * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 4, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 4;
+  // batasi ke bagian yang ada di dalam kertas
+  const x0 = Math.max(0, Math.floor(t.x - W / 2)), y0 = Math.max(0, Math.floor(t.y - H / 2)), x1 = Math.min(eng.w, Math.ceil(t.x + W / 2)), y1 = Math.min(eng.h, Math.ceil(t.y + H / 2));
+  if (x1 > x0 && y1 > y0) {
+    const c = document.createElement('canvas'); c.width = x1 - x0; c.height = y1 - y0; paintText(c.getContext('2d'), { ...t, x: t.x - x0, y: t.y - y0 }, state.a);
+    eng.stamp(c, x0, y0, t.style === 'garis'); if (t.style === 'isi') used(state.a);
+  }
+  textUI(); eng.paint();
+}
+$('tx-size').oninput = e => { if (txt) { txt.size = +e.target.value; eng.paint(); } }; $('tx-rot').oninput = e => { if (txt) { const v = +e.target.value; txt.rot = Math.abs(v) < 3 ? 0 : v; eng.paint(); } };
+$('tx-edit').onclick = () => writeText(); $('tx-ok').onclick = () => { const g = txt?.style === 'garis'; placeText(); setTool(g ? 'isi' : 'teks'); toast(g ? 'Teks terpasang. Sekarang warnai hurufnya' : 'Teks terpasang'); };
+
+/* ---------- bentuk garis ---------- */
+let shape = SHAPES.some(s => s[0] === mem.get('shape', 'bebas')) ? mem.get('shape', 'bebas') : 'bebas';
+$('sh-list').append(...SHAPES.map(([id, name, d]) => { const b = el('button', { title: name, innerHTML: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>` }); b.dataset.s = id; b.setAttribute('aria-label', name);
+  b.onclick = () => { placeShape(); shape = id; mem.set('shape', id); shapeUI(); if (id !== 'bebas') toast(`${name}: tarik di kertas untuk membuatnya`); }; return b; }));
+function shapeUI() {
+  $('shapes').hidden = state.tool !== 'pena'; $('sh-act').hidden = !shp; if (TOOLS[state.tool]) $('o-op').hidden = state.tool === 'pena' && shape !== 'bebas'; for (const b of $('sh-list').children) b.setAttribute('aria-pressed', b.dataset.s === shape);
+  $('undo').disabled = !txt && !shp && !eng.undoStack.length;
+}
+function strokeShape(c, s, width, color) { tracePath(c, s); c.lineWidth = width; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = color; c.stroke(); }
+function dropShape() { shp = null; shapeUI(); eng.paint(); }
+function placeShape() {
+  if (!shp) return; const s = shp, lw = state.sets.pena?.size || TOOLS.pena.size; shp = null;
+  const c = document.createElement('canvas'); c.width = eng.w; c.height = eng.h; const x = c.getContext('2d', { willReadFrequently: true }); strokeShape(x, s, lw, '#000');
+  // cari kotak terkecil yang berisi garis
+  const d = x.getImageData(0, 0, eng.w, eng.h).data; let x0 = eng.w, y0 = eng.h, x1 = -1, y1 = -1;
+  for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i]) { const u = n % eng.w, v = n / eng.w | 0; if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
+  if (x1 >= 0) { const k = document.createElement('canvas'); k.width = x1 - x0 + 1; k.height = y1 - y0 + 1; k.getContext('2d').drawImage(c, -x0, -y0); eng.stamp(k, x0, y0, true); }
+  shapeUI(); eng.paint();
+}
+$('sh-no').onclick = dropShape; $('sh-ok').onclick = placeShape;
+
+/* ---------- alat yang terlihat ---------- */
+$('pen').checked = mem.get('pen', true); $('pen').onchange = e => mem.set('pen', e.target.checked);
+eng.overlay = c => {
+  const k = eng.cursor;
+  if (txt) {
+    const v = eng.view, [w, h] = textBox(txt); c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); paintText(c, txt, state.a);
+    c.translate(txt.x, txt.y); c.rotate(txt.rot * Math.PI / 180); c.setLineDash([8 / v.s, 6 / v.s]); c.lineWidth = 1.8 / v.s; c.strokeStyle = '#3a7bd5'; c.strokeRect(-w / 2, -h / 2, w, h); c.restore();
+  }
+  if (shp) { const v = eng.view; c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); strokeShape(c, shp, cfg().size, '#2a2233'); c.restore(); drawHandles(c, shp, v); }
+  if (k?.pen && $('pen').checked) drawPen(c, state.tool, state.a, k.x, k.y, act?.k === 'draw' || act?.k === 'baru', eng.vw < 600 ? .85 : 1);
+};
 
 /* ---------- warna ---------- */
 const PAL = {
@@ -234,7 +316,7 @@ function setColor(hex, from) {
   for (const k of ['a', 'b']) { const e = $('c' + k); e.style.setProperty('--c', state[k]); e.style.setProperty('--t', lum(state[k]) > 140 ? '#2a2233' : '#fff'); e.setAttribute('aria-pressed', state.slot === k); }
   $('chip').style.setProperty('--c', state.a); if (from !== 'hex') $('hex').value = hex; if (from !== 'hue') $('hue').value = hsv[0];
   $('sv').style.setProperty('--h', `hsl(${hsv[0]} 100% 50%)`); $('sv').setAttribute('aria-valuetext', hex); const d = $('sv').firstElementChild; d.style.left = hsv[1] * 100 + '%'; d.style.top = (1 - hsv[2]) * 100 + '%'; d.style.background = hex;
-  drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet'].includes(state.tool)) setTool('alkohol');
+  if (txt) eng.paint(); drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet', 'teks'].includes(state.tool)) setTool('alkohol');
 }
 $('ca').onclick = () => { state.slot = 'a'; setColor(state.a); }; $('cb').onclick = () => { state.slot = 'b'; setColor(state.b); };
 $('cswap').onclick = () => { [state.a, state.b] = [state.b, state.a]; setColor(state[state.slot]); };
@@ -257,24 +339,32 @@ const press = e => e.pointerType === 'pen' && e.pressure ? Math.min(1, e.pressur
 const two = () => { const [a, b] = [...pts.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); document.activeElement?.blur(); panel(false); cv.setPointerCapture(e.pointerId); const p = pos(e); pts.set(e.pointerId, p);
-  if (e.pointerType === 'pen') penSeen = true;
-  if (pts.size === 2) { eng.cancel(); act = null; eng.cursor = null; pinch = two(); return; } if (pts.size > 2) return;
+  $('toast').classList.remove('on'); if (e.pointerType === 'pen') penSeen = true;
+  if (pts.size === 2) { eng.cancel(); if (act?.made) dropShape(); act = null; eng.cursor = null; pinch = two(); return; } if (pts.size > 2) return;
   const t = state.tool, [x, y] = eng.toDoc(...p);
   if (t === 'geser' || space || e.button === 1 || (penSeen && e.pointerType === 'touch')) { act = { k: 'pan', p }; return; }
   if (e.button) return;
   if (t === 'pipet' || e.altKey) { act = { k: 'pick' }; pick(x, y); return; }
+  if (t === 'teks') { act = txt ? { k: 'teks', dx: txt.x - x, dy: txt.y - y } : { k: 'tulis', x, y, p }; return; }
   if (t === 'isi' || t === 'gradasi') { act = { k: t, x, y, p }; return; }
+  if (t === 'pena' && shape !== 'bebas') {
+    const id = shp && hitShape(shp, x, y, 1 / eng.view.s, e.pointerType !== 'mouse');
+    act = id ? { k: 'ubah', id, from: { s: copyShape(shp), x, y } } : { k: 'baru', x, y, p }; ring(p, e); return;
+  }
   const c = cfg(), color = hexRGB(state.a);
   if (eng.begin(t, x, y, { color, size: c.size, opacity: c.op / 100, pressure: press(e) })) { act = { k: 'draw' }; if (!TOOLS[t].erase && !TOOLS[t].line && t !== 'blend') used(state.a); }
   ring(p, e);
 });
-const ring = (p, e) => { const T = TOOLS[state.tool]; eng.cursor = T && (e.pointerType !== 'touch' || act?.k === 'draw') ? { x: p[0], y: p[1], r: cfg().size / 2 } : null; eng.paint(); };
+const ring = (p, e) => { const T = TOOLS[state.tool]; eng.cursor = T && (e.pointerType !== 'touch' || act?.k === 'draw') ? { x: p[0], y: p[1], r: cfg().size / 2, pen: true } : null; eng.paint(); };
 cv.addEventListener('pointermove', e => {
   const p = pos(e); const prev = pts.get(e.pointerId); if (prev) pts.set(e.pointerId, p);
   if (pinch) { if (pts.size >= 2) { const n = two(); eng.pan(n.x - pinch.x, n.y - pinch.y); eng.zoomAt(n.d / pinch.d, n.x, n.y); pinch = n; } return; }
   if (act && prev) {
     if (act.k === 'pan') eng.pan(p[0] - prev[0], p[1] - prev[1]);
     else if (act.k === 'pick') pick(...eng.toDoc(...p));
+    else if (act.k === 'teks') { const [x, y] = eng.toDoc(...p); txt.x = x + act.dx; txt.y = y + act.dy; }
+    else if (act.k === 'ubah') dragShape(shp, act.id, act.from, ...eng.toDoc(...p));
+    else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); act.made = true; } shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
     else if (act.k === 'gradasi') { eng.cursor = { x: act.p[0], y: act.p[1], to: p }; eng.paint(); return; }
     else if (act.k === 'draw') { const all = e.getCoalescedEvents?.() || []; for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); }
   }
@@ -283,10 +373,16 @@ cv.addEventListener('pointermove', e => {
 const up2 = (e, cancelled) => {
   const p = pos(e); if (!pts.delete(e.pointerId)) return; if (pinch) { if (!pts.size) pinch = null; return; }
   const a = act; act = null; if (!a) return;
-  if (cancelled) { eng.cancel(); return; }
+  if (a.k === 'baru' && !cancelled) {   // ketuk: pasang yang lama, atau taruh bentuk ukuran sedang
+    if (!a.made) { if (shp) placeShape(); else { const r = Math.min(eng.vw, eng.vh) * .16 / eng.view.s, flat = shape === 'garis' || shape === 'lentur'; shp = makeShape(shape, a.x - r, flat ? a.y : a.y - r, a.x + r, flat ? a.y : a.y + r); } }
+    shapeUI();
+  }
+  if (cancelled) {
+    if (a.made) dropShape(); eng.cancel(); return; }
   if (a.k === 'draw') eng.end();
   const far = a.p && Math.hypot(p[0] - a.p[0], p[1] - a.p[1]);
   if (a.k === 'isi' && far < 24 && eng.fill(a.x, a.y, hexRGB(state.a))) used(state.a);
+  if (a.k === 'tulis' && far < 24) writeText(a.x, a.y);
   if (a.k === 'gradasi') {
     eng.cursor = null; const [x, y] = eng.toDoc(...p);
     if (far < 8) toast(TIP.gradasi); else if (eng.fill(a.x, a.y, hexRGB(state.a), { x, y, color: hexRGB(state.b) })) { used(state.b); used(state.a); }
@@ -306,12 +402,14 @@ addEventListener('keydown', e => {
   if ($('editor').hidden || document.querySelector('dialog[open]')) return;
   const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey, typing = e.target.matches('input[type=text],select');
   if (ctl && k === 's') { e.preventDefault(); $('save').click(); return; } if (typing) return;
-  if (ctl && k === 'z') { e.preventDefault(); e.shiftKey ? eng.redo() : eng.undo(); return; } if (ctl && k === 'y') { e.preventDefault(); eng.redo(); return; }
+  if (ctl && k === 'z') { e.preventDefault(); e.shiftKey ? eng.redo() : undo(); return; } if (ctl && k === 'y') { e.preventDefault(); eng.redo(); return; }
   if (ctl || e.altKey) return;
   if (k === ' ' && !e.target.matches('button,input')) { e.preventDefault(); space = true; cv.classList.add('hand'); return; }
   if (k === '0') eng.fit(); if (k === '+' || k === '=') eng.zoomAt(1.25); if (k === '-') eng.zoomAt(.8); if (k === 'x') $('cswap').click();
   if ((k === '[' || k === ']') && TOOLS[state.tool]) { const c = cfg(); c.size = Math.min(400, Math.max(2, c.size * (k === ']' ? 1.15 : 1 / 1.15))); $('size').value = fromSize(c.size); outs(); if (eng.cursor) { eng.cursor.r = c.size / 2; eng.paint(); } }
-  const t = LIST.find(t => t && t[2] === k); if (t) setTool(t[0]);
+  if (shp && k === 'enter' && !e.target.matches('button')) { placeShape(); return; } if (shp && ['escape', 'delete', 'backspace'].includes(k)) { e.preventDefault(); dropShape(); return; }
+  if (k === 'n') $('pen').click();
+  const t = LIST.find(t => t && t[2] === k); if (t) { setTool(t[0]); if (t[0] === 'teks' && !txt) { e.preventDefault(); writeText(); } }
 });
 addEventListener('keyup', e => { if (e.key === ' ') { space = false; if (state.tool !== 'geser') cv.classList.remove('hand'); } });
 new ResizeObserver(() => { if (cur) eng.resize(); }).observe($('stage'));
