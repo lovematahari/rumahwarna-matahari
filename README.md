@@ -1,1 +1,59 @@
 # rumahwarna-matahari
+
+Web mewarnai digital: jaga garis, blend, gradasi, zoom, upload gambar, gambar sendiri, akun, dan library pribadi.
+
+## Versi gratis: GitHub Pages dan Supabase
+
+1. Supabase: buat proyek, buka SQL Editor, tempel isi `supabase.sql`, klik Run.
+2. Supabase: Authentication, Sign In / Providers, Email, matikan **Confirm email** (email bawaan Supabase tidak cocok untuk pengguna umum).
+3. Isi `docs/js/config.js` dengan Project URL dan publishable key. Jangan pernah memakai secret atau service_role key.
+4. GitHub: Settings, Pages, Deploy from a branch, `main`, folder `/docs`.
+
+Kalau `config.js` kosong, aplikasi memakai `server.js` di bawah ini.
+
+## Menjalankan server sendiri
+
+Butuh Node 22.13 atau lebih baru. Tidak ada paket yang perlu dipasang.
+
+```bash
+npm start
+```
+
+Buka http://localhost:3000. Tes: `npm test`.
+
+## Memasang online
+
+Pakai hosting yang menjalankan Node atau Docker dan punya **disk permanen** (akun dan karya disimpan di satu file SQLite).
+
+| Variabel | Bawaan | Guna |
+| --- | --- | --- |
+| `PORT` | 3000 | Port server |
+| `DATA_DIR` | `./data` | Folder database. Arahkan ke disk permanen dan cadangkan |
+| `TRUST_PROXY` | kosong | Isi `1` kalau ada di belakang proxy HTTPS milik hosting, supaya cookie aman dan batas percobaan masuk memakai IP asli |
+| `MAX_WORKS` | 200 | Batas karya per akun |
+
+Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email (butuh layanan pengirim email).
+
+## Isi
+
+- `docs/js/engine.js` mesin gambar: peta bidang, kuas, blend, isi, undo, foto jadi sketsa
+- `docs/js/templates.js` sketsa bawaan. Tambah sketsa: tulis satu fungsi gambar, daftarkan di `TEMPLATES`
+- `docs/js/store.js` penyimpanan (server ini, atau akun Claude saat dibuka sebagai artifact)
+- `docs/js/app.js` tampilan dan alat
+- `server.js` akun, sesi, library
+
+## Pintasan
+
+F isi, G gradasi, B spidol, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.
+
+## Tencent Cloud (Lighthouse atau CVM, Ubuntu)
+
+1. Arahkan A record domain ke IP server, lalu buka port 80 dan 443 di firewall.
+2. Pasang Docker, unggah folder ini, lalu di dalam foldernya:
+
+```bash
+echo "DOMAIN=warna.domainmu.com" > .env
+docker compose up -d --build
+```
+
+HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cadangkan folder itu.

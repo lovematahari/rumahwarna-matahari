@@ -1,0 +1,12 @@
+{
+  "name": "rumahwarna-matahari",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web mewarnai digital: blend, jaga garis, zoom, upload, gambar sendiri, library pribadi",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" }
+}

@@ -1,0 +1,429 @@
+// Mesin gambar. Dua lapisan: `px` (warna RGBA) di bawah, `ink` (alfa garis sketsa) di atas.
+// Supaya warna tidak keluar garis, kanvas dibagi jadi "bidang" (peta `lab`) yang dibatasi garis;
+// satu goresan hanya boleh mengubah piksel di bidang tempat goresan itu dimulai.
+
+export const INK_RGB = [42, 34, 51];
+const WALL = 90;               // alfa garis yang dianggap tembok
+const EPS = 0.02;              // batas bawah pantulan cahaya untuk campuran pigmen
+const LOG = new Float32Array(256).map((_, i) => Math.log(i / 255 + EPS));
+const unlog = v => (Math.exp(v) - EPS) * 255;
+
+// Campuran ala cat (rata-rata geometris): kuning + biru jadi hijau, bukan abu-abu.
+export function mixRGB(a, b, t, pigment = true) {
+  return a.map((v, i) => Math.round(Math.min(255, Math.max(0,
+    pigment ? unlog(LOG[v] * (1 - t) + LOG[b[i]] * t) : v * (1 - t) + b[i] * t))));
+}
+
+export const TOOLS = {
+  marker:   { size: 46, op: 100, hard: .92, space: .12, mode: 'max' },
+  pensil:   { size: 26, op: 70, hard: .35, space: .14, mode: 'build', flow: .3, grain: true },
+  cat:      { size: 90, op: 45, hard: .72, space: .12, mode: 'max' },
+  airbrush: { size: 180, op: 60, hard: 0, space: .14, mode: 'build', flow: .17 },
+  blend:    { size: 90, op: 70, hard: .2, space: .12, mode: 'smudge' },
+  hapus:    { size: 60, op: 100, hard: .85, space: .12, mode: 'max', erase: true },
+  pena:     { size: 7, op: 100, hard: .8, space: .15, mode: 'max', line: true },
+  hapusgaris: { size: 34, op: 100, hard: .85, space: .15, mode: 'max', line: true, erase: true },
+};
+
+// Peta bidang: isi tiap ruang tertutup dengan nomor, lalu lebarkan sampai tengah garis.
+export function labelRegions(ink, w, h, gap = 0) {
+  const n = w * h, lab = new Int32Array(n), q = new Int32Array(n);
+  const open = new Uint8Array(n);
+  for (let i = 0; i < n; i++) open[i] = ink[i] < WALL ? 1 : 0;
+  let core = open;
+  if (gap > 0) core = erode(open, w, h, gap);     // tembok ditebalkan agar celah kecil tertutup
+  let next = 1;
+  const flood = (mask, min) => {
+    for (let s = 0; s < n; s++) {
+      if (!mask[s] || lab[s]) continue;
+      const id = next++; let a = 0, b = 0;
+      q[b++] = s; lab[s] = id;
+      while (a < b) {
+        const i = q[a++], x = i % w;
+        if (x > 0 && mask[i - 1] && !lab[i - 1]) { lab[i - 1] = id; q[b++] = i - 1; }
+        if (x < w - 1 && mask[i + 1] && !lab[i + 1]) { lab[i + 1] = id; q[b++] = i + 1; }
+        if (i >= w && mask[i - w] && !lab[i - w]) { lab[i - w] = id; q[b++] = i - w; }
+        if (i < n - w && mask[i + w] && !lab[i + w]) { lab[i + w] = id; q[b++] = i + w; }
+      }
+      if (b < min) for (let k = 0; k < b; k++) { lab[q[k]] = 0; mask[q[k]] = 0; }  // bintik kecil: ikut tetangga
+    }
+  };
+  const grow = mask => {
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) if (lab[i]) {
+      const x = i % w;
+      if ((x > 0 && !lab[i - 1]) || (x < w - 1 && !lab[i + 1]) || (i >= w && !lab[i - w]) || (i < n - w && !lab[i + w])) q[b++] = i;
+    }
+    while (a < b) {
+      const i = q[a++], x = i % w, id = lab[i];
+      if (x > 0 && !lab[i - 1] && (!mask || mask[i - 1])) { lab[i - 1] = id; q[b++] = i - 1; }
+      if (x < w - 1 && !lab[i + 1] && (!mask || mask[i + 1])) { lab[i + 1] = id; q[b++] = i + 1; }
+      if (i >= w && !lab[i - w] && (!mask || mask[i - w])) { lab[i - w] = id; q[b++] = i - w; }
+      if (i < n - w && !lab[i + w] && (!mask || mask[i + w])) { lab[i + w] = id; q[b++] = i + w; }
+    }
+  };
+  flood(core, 12);
+  if (gap > 0) { grow(open); flood(open, 12); }
+  grow(null);
+  return lab;
+}
+function erode(src, w, h, r) {
+  const tmp = new Uint8Array(src.length), out = new Uint8Array(src.length);
+  for (let y = 0; y < h; y++) {
+    let last = -1e9;
+    for (let x = 0, i = y * w; x < w; x++, i++) { if (!src[i]) last = x; tmp[i] = x - last > r ? 1 : 0; }
+    last = 1e9;
+    for (let x = w - 1, i = y * w + w - 1; x >= 0; x--, i--) { if (!src[i]) last = x; if (last - x <= r) tmp[i] = 0; }
+  }
+  for (let x = 0; x < w; x++) {
+    let last = -1e9;
+    for (let y = 0, i = x; y < h; y++, i += w) { if (!tmp[i]) last = y; out[i] = y - last > r ? 1 : 0; }
+    last = 1e9;
+    for (let y = h - 1, i = x + (h - 1) * w; y >= 0; y--, i -= w) { if (!tmp[i]) last = y; if (last - y <= r) out[i] = 0; }
+  }
+  return out;
+}
+
+const GRAIN = (() => {          // tekstur kertas 256x256 untuk pensil
+  const g = new Float32Array(65536); let s = 7;
+  for (let i = 0; i < 65536; i++) { s = (s * 16807) % 2147483647; g[i] = s / 2147483647; }
+  const o = new Float32Array(65536);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    let v = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) v += g[((y + dy) & 255) * 256 + ((x + dx) & 255)];
+    o[y * 256 + x] = Math.min(1, Math.max(0, (v / 9 - .5) * 3.2 + .55));
+  }
+  return o;
+})();
+
+export class Engine {
+  constructor(canvas) {
+    this.cv = canvas; this.cx = canvas.getContext('2d');
+    this.colorCv = document.createElement('canvas'); this.lineCv = document.createElement('canvas');
+    this.view = { s: 1, x: 0, y: 0 };
+    this.guard = true; this.pigment = true; this.gap = 0;
+    this.undoStack = []; this.redoStack = [];
+    this.onchange = () => {}; this.onview = () => {};
+    this.cursor = null; this.w = 0;
+  }
+
+  load({ w, h, ink, px, gap = 0 }) {
+    this.w = w; this.h = h; this.gap = gap;
+    this.ink = ink || new Uint8Array(w * h);
+    this.px = px || new Uint8ClampedArray(w * h * 4);
+    this.basePx = this.px.slice(); this.baseInk = this.ink.slice();
+    this.cov = new Float32Array(w * h);
+    this.lab = null; this.st = null; this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
+    for (const c of [this.colorCv, this.lineCv]) { c.width = w; c.height = h; }
+    this.cc = this.colorCv.getContext('2d'); this.lc = this.lineCv.getContext('2d');
+    this.push({ x0: 0, y0: 0, x1: w, y1: h }, true, true);
+    this.fit(); this.onchange(false);
+  }
+  labels() { return this.lab ||= labelRegions(this.ink, this.w, this.h, this.gap); }
+  setGap(g) { this.gap = g; this.lab = null; }
+
+  // kirim kotak yang berubah ke kanvas pratinjau
+  push(r, color, line) {
+    const bw = r.x1 - r.x0, bh = r.y1 - r.y0; if (bw <= 0 || bh <= 0) return;
+    const im = new ImageData(bw, bh), d = im.data, w = this.w;
+    if (color) {
+      for (let y = 0; y < bh; y++) { const o = ((r.y0 + y) * w + r.x0) * 4; d.set(this.px.subarray(o, o + bw * 4), y * bw * 4); }
+      this.cc.putImageData(im, r.x0, r.y0);
+    }
+    if (line) {
+      for (let y = 0, k = 0; y < bh; y++) for (let x = 0, i = (r.y0 + y) * w + r.x0; x < bw; x++, i++, k += 4) {
+        d[k] = INK_RGB[0]; d[k + 1] = INK_RGB[1]; d[k + 2] = INK_RGB[2]; d[k + 3] = this.ink[i];
+      }
+      this.lc.putImageData(im, r.x0, r.y0);
+    }
+    this.paint();
+  }
+
+  /* ---------- tampilan ---------- */
+  resize() {
+    const d = Math.min(devicePixelRatio || 1, 2), b = this.cv.getBoundingClientRect();
+    const W = Math.round(b.width * d), H = Math.round(b.height * d);
+    if (!W || !H) return;
+    const first = !this.vw;
+    if (W !== this.cv.width || H !== this.cv.height) { this.cv.width = W; this.cv.height = H; }
+    const dx = first ? 0 : (b.width - this.vw) / 2, dy = first ? 0 : (b.height - this.vh) / 2;
+    this.dpr = d; this.vw = b.width; this.vh = b.height;
+    if (first || this.fitted) this.fit(); else { this.view.x += dx; this.view.y += dy; this.paint(); }
+  }
+  fit() {
+    if (!this.w || !this.vw) return;
+    const m = this.vw < 600 ? 12 : 28, s = Math.min((this.vw - m * 2) / this.w, (this.vh - m * 2) / this.h);
+    this.view = { s, x: (this.vw - this.w * s) / 2, y: (this.vh - this.h * s) / 2 };
+    this.fitted = true; this.minS = s * .5; this.paint(); this.onview();
+  }
+  zoomAt(k, cx = this.vw / 2, cy = this.vh / 2) {
+    const v = this.view, s = Math.min(24, Math.max(this.minS || .05, v.s * k)), r = s / v.s;
+    v.x = cx - (cx - v.x) * r; v.y = cy - (cy - v.y) * r; v.s = s;
+    this.fitted = false; this.clampView(); this.paint(); this.onview();
+  }
+  pan(dx, dy) { this.view.x += dx; this.view.y += dy; this.fitted = false; this.clampView(); this.paint(); }
+  clampView() {
+    const v = this.view, m = 60;
+    v.x = Math.min(this.vw - m, Math.max(m - this.w * v.s, v.x)); v.y = Math.min(this.vh - m, Math.max(m - this.h * v.s, v.y));
+  }
+  toDoc(x, y) { return [(x - this.view.x) / this.view.s, (y - this.view.y) / this.view.s]; }
+  paint() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+  draw() {
+    const c = this.cx, v = this.view, d = this.dpr || 1; if (!this.w || !this.vw) return;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.cv.width, this.cv.height);
+    c.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y);
+    c.save(); c.shadowColor = 'rgba(20,10,40,.28)'; c.shadowBlur = 22 * d; c.shadowOffsetY = 5 * d;
+    c.fillStyle = '#fff'; c.fillRect(0, 0, this.w, this.h); c.restore();
+    c.imageSmoothingEnabled = v.s * d < 5; c.imageSmoothingQuality = 'high';
+    c.drawImage(this.colorCv, 0, 0); c.drawImage(this.lineCv, 0, 0);
+    const k = this.cursor;
+    if (k) {
+      c.setTransform(d, 0, 0, d, 0, 0); c.beginPath();
+      if (k.to) { c.moveTo(k.x, k.y); c.lineTo(k.to[0], k.to[1]); }
+      else c.arc(k.x, k.y, Math.max(2, k.r * v.s), 0, 7);
+      c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.9)'; c.stroke(); c.lineWidth = 1.25; c.strokeStyle = '#1c1428'; c.stroke();
+    }
+  }
+
+  /* ---------- goresan ---------- */
+  regionAt(x, y) {
+    x = Math.floor(x); y = Math.floor(y);
+    return x < 0 || y < 0 || x >= this.w || y >= this.h ? 0 : this.labels()[y * this.w + x];
+  }
+  begin(tool, x, y, { color, size, opacity, pressure = 1 }) {
+    const T = TOOLS[tool];
+    let region = 0;
+    if (this.guard && !T.line) { region = this.regionAt(x, y); if (!region) return false; }
+    this.st = { T, color, r: Math.max(.5, size / 2), op: opacity, region, lx: x, ly: y, mx: x, my: y, px: x, py: y, p: pressure, left: 0, box: null, buf: null };
+    this.dab(x, y, pressure); this.flush();
+    return true;
+  }
+  // haluskan lintasan dengan kurva kuadratik lewat titik tengah
+  move(x, y, pressure = 1) {
+    const s = this.st; if (!s) return;
+    const mx = (s.px + x) / 2, my = (s.py + y) / 2;
+    const len = Math.hypot(s.px - s.mx, s.py - s.my) + Math.hypot(mx - s.px, my - s.py);
+    const n = Math.max(1, Math.ceil(len / 3));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      this.walk(u * u * s.mx + 2 * u * t * s.px + t * t * mx, u * u * s.my + 2 * u * t * s.py + t * t * my, s.p + (pressure - s.p) * t);
+    }
+    s.mx = mx; s.my = my; s.px = x; s.py = y; s.p = pressure;
+  }
+  walk(x, y, p) {
+    const s = this.st, step = Math.max(.6, s.r * 2 * s.T.space * (.4 + .6 * p));
+    let d = Math.hypot(x - s.lx, y - s.ly);
+    while (d >= step) {
+      const k = step / d; s.lx += (x - s.lx) * k; s.ly += (y - s.ly) * k;
+      this.dab(s.lx, s.ly, p); d = Math.hypot(x - s.lx, y - s.ly);
+    }
+  }
+  grow(b, x0, y0, x1, y1) {
+    if (!b) return { x0, y0, x1, y1 };
+    b.x0 = Math.min(b.x0, x0); b.y0 = Math.min(b.y0, y0); b.x1 = Math.max(b.x1, x1); b.y1 = Math.max(b.y1, y1); return b;
+  }
+  dab(cx, cy, p) {
+    const s = this.st, { T, region } = s, w = this.w, r = Math.max(.5, s.r * (.35 + .65 * p));
+    if (T.mode === 'smudge') return this.smudge(cx, cy, r, p);
+    const x0 = Math.max(0, Math.floor(cx - r - 1)), y0 = Math.max(0, Math.floor(cy - r - 1));
+    const x1 = Math.min(w, Math.ceil(cx + r + 1)), y1 = Math.min(this.h, Math.ceil(cy + r + 1));
+    if (x1 <= x0 || y1 <= y0) return;
+    const { cov, px, basePx: B, ink, baseInk } = this, lab = region ? this.labels() : null;
+    const inner = Math.min(r * T.hard, r - .8), span = r + .5 - inner, build = T.mode === 'build', flow = (T.flow || 1) * (build ? .4 + .6 * p : 1);
+    const [cr, cg, cb] = s.color, lr = LOG[cr], lg = LOG[cg], lb = LOG[cb], pig = this.pigment, op = s.op;
+    for (let y = y0; y < y1; y++) for (let x = x0, i = y * w + x0; x < x1; x++, i++) {
+      if (lab && lab[i] !== region) continue;
+      const dx = x + .5 - cx, dy = y + .5 - cy, d = Math.sqrt(dx * dx + dy * dy);
+      if (d >= r + .5) continue;
+      let m = d <= inner ? 1 : 1 - (d - inner) / span; if (span > 2) m = m * m * (3 - 2 * m);
+      if (T.grain) { const g = GRAIN[(y & 255) * 256 + (x & 255)]; m *= g * g * 1.5; }
+      m *= flow;
+      const old = cov[i], c = build ? old + Math.min(1, m) * (1 - old) : Math.max(old, m);
+      if (c === old) continue;
+      cov[i] = c;
+      const t = c * op, o = i * 4;
+      if (T.line) { ink[i] = T.erase ? baseInk[i] * (1 - t) : Math.max(baseInk[i], t * 255); continue; }
+      const ba = B[o + 3] / 255;
+      if (T.erase) { px[o + 3] = Math.round(B[o + 3] * (1 - t)); continue; }
+      const oa = t + ba * (1 - t), k = t / oa, u = 1 - k;
+      if (k > .996) { px[o] = cr; px[o + 1] = cg; px[o + 2] = cb; }
+      else if (pig) {
+        px[o] = unlog(LOG[B[o]] * u + lr * k); px[o + 1] = unlog(LOG[B[o + 1]] * u + lg * k); px[o + 2] = unlog(LOG[B[o + 2]] * u + lb * k);
+      } else { px[o] = B[o] * u + cr * k; px[o + 1] = B[o + 1] * u + cg * k; px[o + 2] = B[o + 2] * u + cb * k; }
+      px[o + 3] = Math.round(oa * 255);
+    }
+    s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1);
+  }
+  // Blend: kuas membawa warna yang dilewati lalu mencampurnya dengan warna di bawah kuas.
+  smudge(cx, cy, r, p) {
+    const s = this.st, w = this.w, h = this.h, px = this.px, region = s.region, lab = region ? this.labels() : null;
+    const N = Math.ceil(s.r) * 2 + 3, half = N >> 1;
+    const first = !s.buf; if (first) s.buf = new Float32Array(N * N * 4).fill(-1);
+    const buf = s.buf, ox = Math.round(cx) - half, oy = Math.round(cy) - half, pig = this.pigment;
+    const enc = pig ? v => LOG[v] : v => v, dec = pig ? unlog : v => v;
+    let ar = 0, ag = 0, ab = 0, aa = 0, n = 0;
+    const sk = r > 40 ? 3 : 2;
+    for (let j = 0; j < N; j += sk) for (let i = 0; i < N; i += sk) {
+      const x = ox + i, y = oy + j; if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const q = y * w + x; if (lab && lab[q] !== region) continue;
+      if ((i - half) ** 2 + (j - half) ** 2 > r * r) continue;
+      const o = q * 4, a = px[o + 3] / 255; ar += enc(px[o]) * a; ag += enc(px[o + 1]) * a; ab += enc(px[o + 2]) * a; aa += a; n++;
+    }
+    if (!n) return;
+    if (aa > 0) { ar /= aa; ag /= aa; ab /= aa; } const avgA = aa / n;
+    const st = s.op * .95 * (.4 + .6 * p), inner = r * s.T.hard, span = r - inner + .001;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = ox + i, y = oy + j; if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const q = y * w + x; if (lab && lab[q] !== region) continue;
+      const d = Math.hypot(x + .5 - cx, y + .5 - cy); if (d >= r) continue;
+      let m = d <= inner ? 1 : 1 - (d - inner) / span; m = m * m * (3 - 2 * m);
+      const o = q * 4, b = (j * N + i) * 4, a = px[o + 3] / 255;
+      const c0 = enc(px[o]), c1 = enc(px[o + 1]), c2 = enc(px[o + 2]);
+      let b0 = buf[b], b1 = buf[b + 1], b2 = buf[b + 2], ba = buf[b + 3];
+      if (ba < 0) { b0 = first ? c0 : ar; b1 = first ? c1 : ag; b2 = first ? c2 : ab; ba = first ? a : avgA; }
+      // sedikit warna rata-rata supaya peralihan jadi lembut, bukan cuma terseret
+      const z = .14, za = ba * (1 - z) + avgA * z;
+      if (za > 0) { const f = avgA * z / za; b0 += (ar - b0) * f; b1 += (ag - b1) * f; b2 += (ab - b2) * f; } ba = za;
+      const t = m * st, na = a * (1 - t) + ba * t;
+      if (!first && na > .002) {
+        const k = ba * t / na;
+        px[o] = dec(c0 + (b0 - c0) * k) + Math.random() - .5; px[o + 1] = dec(c1 + (b1 - c1) * k) + Math.random() - .5; px[o + 2] = dec(c2 + (b2 - c2) * k) + Math.random() - .5;
+        px[o + 3] = na * 255 + (na < .995 ? Math.random() - .5 : .5);
+      }
+      const keep = st, ra = a * (1 - keep) + ba * keep, f = ra > 0 ? ba * keep / ra : 0;
+      buf[b] = c0 + (b0 - c0) * f; buf[b + 1] = c1 + (b1 - c1) * f; buf[b + 2] = c2 + (b2 - c2) * f; buf[b + 3] = ra;
+    }
+    const x0 = Math.max(0, ox), y0 = Math.max(0, oy), x1 = Math.min(w, ox + N), y1 = Math.min(h, oy + N);
+    if (x1 > x0 && y1 > y0) { s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1); }
+  }
+  flush() { const s = this.st; if (s?.dirty) { this.push(s.dirty, !s.T.line, !!s.T.line); s.dirty = null; } }
+  end() {
+    const s = this.st; if (!s) return;
+    if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
+    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line);
+  }
+  cancel() {
+    const s = this.st; if (!s) return; this.st = null; if (!s.box) return;
+    this.copy(s.box, s.T.line); this.push(s.box, !s.T.line, !!s.T.line);
+  }
+  copy(b, line) {      // kembalikan isi kotak ke keadaan sebelum goresan
+    for (let y = b.y0; y < b.y1; y++) {
+      const i = y * this.w + b.x0, j = y * this.w + b.x1;
+      if (line) this.ink.set(this.baseInk.subarray(i, j), i); else this.px.set(this.basePx.subarray(i * 4, j * 4), i * 4);
+      this.cov.fill(0, i, j);
+    }
+  }
+
+  /* ---------- isi bidang ---------- */
+  fill(x, y, color, grad) {
+    const w = this.w, h = this.h, id = this.regionAt(x, y); if (!id) return false;
+    const lab = this.labels(), px = this.px; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    let gx = 0, gy = 0, g2 = 1;
+    if (grad) { gx = grad.x - x; gy = grad.y - y; g2 = gx * gx + gy * gy || 1; }
+    const lut = grad && Array.from({ length: 257 }, (_, i) => mixRGB(color, grad.color, i / 256, this.pigment));
+    for (let yy = 0, i = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++, i++) if (lab[i] === id) {
+      const o = i * 4; let c = color;
+      if (lut) { const t = Math.min(1, Math.max(0, ((xx - x) * gx + (yy - y) * gy) / g2)) * 256; c = lut[Math.min(256, Math.floor(t + Math.random()))]; }
+      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+      if (xx < x0) x0 = xx; if (xx >= x1) x1 = xx + 1; if (yy < y0) y0 = yy; if (yy >= y1) y1 = yy + 1;
+    }
+    const b = { x0, y0, x1, y1 }; this.push(b, true); this.commit(b, false); return true;
+  }
+  clearColor() {
+    this.px.fill(0); const b = { x0: 0, y0: 0, x1: this.w, y1: this.h };
+    this.push(b, true); this.commit(b, false);
+  }
+  pick(x, y) {
+    x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= this.w || y >= this.h) return null;
+    const o = (y * this.w + x) * 4, a = this.px[o + 3] / 255;
+    return [0, 1, 2].map(k => Math.round(this.px[o + k] * a + 255 * (1 - a)));
+  }
+
+  /* ---------- urungkan / ulangi ---------- */
+  commit(b, line) {
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0, n = line ? 1 : 4, src = line ? this.baseInk : this.basePx, cur = line ? this.ink : this.px;
+    const patch = new Uint8Array(bw * bh * n);
+    for (let y = 0; y < bh; y++) {
+      const i = (b.y0 + y) * this.w + b.x0, a = i * n, z = a + bw * n;
+      patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
+    }
+    if (line) this.lab = null;
+    this.undoStack.push({ b, line, patch }); this.undoBytes += patch.length; this.redoStack = [];
+    while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= this.undoStack.shift().patch.length;
+    this.onchange(true);
+  }
+  swap(from, to) {
+    if (this.st) return; const e = from.pop(); if (!e) return;
+    const { b, line, patch } = e, bw = b.x1 - b.x0, bh = b.y1 - b.y0, n = line ? 1 : 4, base = line ? this.baseInk : this.basePx, cur = line ? this.ink : this.px;
+    const inv = new Uint8Array(patch.length);
+    for (let y = 0; y < bh; y++) {
+      const a = ((b.y0 + y) * this.w + b.x0) * n, row = patch.subarray(y * bw * n, (y + 1) * bw * n);
+      inv.set(cur.subarray(a, a + bw * n), y * bw * n); cur.set(row, a); base.set(row, a);
+    }
+    if (line) this.lab = null;
+    this.undoBytes += to === this.undoStack ? patch.length : -patch.length;
+    to.push({ b, line, patch: inv }); this.push(b, !line, line); this.onchange(true);
+  }
+  undo() { this.swap(this.undoStack, this.redoStack); }
+  redo() { this.swap(this.redoStack, this.undoStack); }
+
+  /* ---------- keluaran ---------- */
+  flat(maxSide) {
+    const k = maxSide ? Math.min(1, maxSide / Math.max(this.w, this.h)) : 1, c = document.createElement('canvas');
+    c.width = Math.round(this.w * k); c.height = Math.round(this.h * k); const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high';
+    x.drawImage(this.colorCv, 0, 0, c.width, c.height); x.drawImage(this.lineCv, 0, 0, c.width, c.height); return c;
+  }
+  async export() {
+    const blob = (c, type, q) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Gambar gagal dibuat')), type, q));
+    const [line, color, thumb] = await Promise.all([blob(this.lineCv, 'image/png'), blob(this.colorCv, 'image/png'), blob(this.flat(640), 'image/jpeg', .85)]);
+    return { line, color, thumb };
+  }
+}
+
+/* ---------- gambar -> lapisan garis ---------- */
+export async function loadImage(src) {
+  const im = new Image(); im.decoding = 'async';
+  await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('Gambar tidak bisa dibuka')); im.src = src; });
+  return im;
+}
+export function pixels(im, w, h, white) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true });
+  if (white) { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
+  x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); return x.getImageData(0, 0, w, h).data;
+}
+const gray = d => { const g = new Float32Array(d.length / 4); for (let i = 0, o = 0; i < g.length; i++, o += 4) g[i] = d[o] * .299 + d[o + 1] * .587 + d[o + 2] * .114; return g; };
+function blur(src, w, h, r) {
+  let a = src;
+  for (let pass = 0; pass < 2; pass++) for (const [n, m, sn, sm] of [[w, h, 1, w], [h, w, w, 1]]) {
+    const o = new Float32Array(a.length);
+    for (let j = 0; j < m; j++) {
+      let sum = 0; const at = i => a[j * sm + Math.min(n - 1, Math.max(0, i)) * sn];
+      for (let i = -r; i <= r; i++) sum += at(i);
+      for (let i = 0; i < n; i++) { o[j * sm + i * sn] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); }
+    }
+    a = o;
+  }
+  return a;
+}
+// kind 'garis': gambar sudah berupa line art. kind 'foto': cari tepi lalu jadikan sketsa. level 0..100
+export function toInk(data, w, h, kind, level) {
+  const g = gray(data), out = new Uint8Array(w * h);
+  if (kind === 'garis') {
+    const hi = 90 + level * 1.5, lo = hi * .55;
+    for (let i = 0; i < g.length; i++) out[i] = Math.min(255, Math.max(0, (hi - g[i]) / (hi - lo) * 255));
+    return out;
+  }
+  const u = Math.max(w, h) / 1000, a = blur(g, w, h, Math.max(1, Math.round(u))), b = blur(g, w, h, Math.max(2, Math.round(4 * u)));
+  const cut = .995 - (100 - level) * .0016;
+  for (let i = 0; i < g.length; i++) out[i] = Math.min(255, Math.max(0, (cut - (a[i] + 8) / (b[i] + 8)) * 5200));
+  return out;
+}
+export function guessKind(data) {
+  let light = 0, colorful = 0; const n = data.length / 4;
+  for (let o = 0; o < data.length; o += 4) {
+    const mx = Math.max(data[o], data[o + 1], data[o + 2]), mn = Math.min(data[o], data[o + 1], data[o + 2]);
+    if (mn > 215) light++; if (mx - mn > 40) colorful++;
+  }
+  return light / n > .55 && colorful / n < .12 ? 'garis' : 'foto';
+}
