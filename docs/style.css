@@ -33,7 +33,7 @@ main section h2+p{color:var(--dim);margin-top:8px;margin-bottom:22px}
 .open:hover .c,.open:focus-visible .c{clip-path:polygon(0 0,140% 0,122% 100%,0 100%)}
 .card b{display:block;margin-top:10px;font-size:17px;overflow-wrap:anywhere;padding-right:4px}.card small{color:var(--dim);font-size:14px;display:block}
 .card .acts{display:flex;gap:4px;margin-left:-12px}.card .acts button{border:0;background:none;min-height:44px;padding:0 12px;font-size:14px;font-weight:700;border-radius:10px}.card .acts button:hover{background:var(--bg);text-decoration:underline}
-.refs{border-top:1px solid var(--line)}.refs ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px}.refs a{display:block;font-weight:700;color:inherit;padding-block:6px;text-underline-offset:3px}
+.bye{background:var(--sky);text-align:center}.bye h2{font-size:clamp(30px,5vw,48px)}
 
 /* editor */
 #editor{height:100%;display:grid;grid-template:56px 60px minmax(0,1fr)/84px minmax(0,1fr) 288px;grid-template-areas:"bar bar bar" "tools opts panel" "tools stage panel";overflow:hidden;user-select:none;-webkit-user-select:none}
