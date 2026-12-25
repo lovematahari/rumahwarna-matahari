@@ -2,6 +2,7 @@
 import { setMode, INK, f, R, C, E, P, L, D, G, thin, rep, pol, flower, leaf, pot, cloud, bush, frame, heart } from './draw.js';
 import { CORNERS } from './corners.js';
 import { SCENES } from './scenes.js';
+import { STORIES } from './stories.js';
 
 /* ---------- 1. rumah boneka ---------- */
 function dollhouse() {
@@ -272,7 +273,7 @@ export const TEMPLATES = [
   { id: 'bawah-laut', name: 'Bawah laut', note: 'Penyu, ikan, peti harta', w: 2000, h: 1500, draw: sea },
   { id: 'mandala', name: 'Mandala bunga', note: 'Simetris, bagus untuk gradasi', w: 1700, h: 1700, draw: mandala },
   { id: 'taman-kupu', name: 'Taman kupu-kupu', note: 'Mawar, tulip, daun', w: 1500, h: 1900, draw: garden },
-  ...CORNERS, ...SCENES,
+  ...CORNERS, ...SCENES, ...STORIES,
 ];
 
 export function templateSVG(t, colored = false) {

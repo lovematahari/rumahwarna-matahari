@@ -37,7 +37,7 @@ Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email 
 ## Isi
 
 - `docs/js/engine.js` mesin gambar: peta bidang, kuas, blend, isi, undo, foto jadi sketsa
-- `docs/js/corners.js` 10 pojok cozy, `docs/js/scenes.js` 10 tempat nyata, `docs/js/draw.js` alat gambarnya
+- `docs/js/corners.js` 10 pojok cozy, `docs/js/scenes.js` 10 tempat nyata, `docs/js/stories.js` toko bunga, lili, Pride, Temanggung, `docs/js/draw.js` alat gambarnya
 - `docs/js/templates.js` sketsa bawaan. Tambah sketsa: tulis satu fungsi gambar, daftarkan di `TEMPLATES`
 - `docs/js/shapes.js` bentuk garis siap pakai (garis, lentur, lingkaran, kotak, segitiga, bintang, hati)
 - `docs/js/pens.js` gambar alat (pensil, marker, kuas) yang mengikuti kursor

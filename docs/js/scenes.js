@@ -2,12 +2,12 @@
 import { R, C, E, P, L, D, G, thin, rep, pol, flower, leaf, cloud, bush, heart } from './draw.js';
 import { T, spin, PAL, mug, catSit } from './corners.js';
 
-const arch = (x, y, w, h, c) => P(`M${x} ${y}V${y - h + w / 2}A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y - h + w / 2}V${y}Z`, c);
-const poly = (c, ...p) => P('M' + p.map(q => q.join(' ')).join('L') + 'Z', c);
+export const arch = (x, y, w, h, c) => P(`M${x} ${y}V${y - h + w / 2}A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y - h + w / 2}V${y}Z`, c);
+export const poly = (c, ...p) => P('M' + p.map(q => q.join(' ')).join('L') + 'Z', c);
 const pine = (x, y, s, c = '#5f9e78') => T(x, y, s, R(-14, -50, 28, 50, '#8a6248'), P('M-100 -40Q-50 -80 -40 -130H40Q50 -80 100 -40Q50 -20 0 -34Q-50 -20 -100 -40Z', c), P('M-78 -112Q-40 -150 -30 -196H30Q40 -150 78 -112Q40 -94 0 -106Q-40 -94 -78 -112Z', c), P('M-54 -180Q-20 -220 0 -290Q20 -220 54 -180Q26 -164 0 -174Q-26 -164 -54 -180Z', c));
 const sun = (x, y, r, c = '#f7c65b') => C(x, y, r, c);
-const birds = (...p) => p.map(([x, y]) => L(`M${x - 26} ${y - 10}q16 -14 26 8q10 -22 26 -8`)).join('');
-const waves = (y0, y1, step, x0 = 0, x1 = 2000) => { let o = ''; for (let y = y0, k = 0; y < y1; y += step, k++) for (let x = x0 + (k % 2 ? 60 : 200); x < x1 - 120; x += 330) o += `M${x} ${y}q22 -16 44 0t44 0t44 0`; return thin(L(o)); };
+export const birds = (...p) => p.map(([x, y]) => L(`M${x - 26} ${y - 10}q16 -14 26 8q10 -22 26 -8`)).join('');
+export const waves = (y0, y1, step, x0 = 0, x1 = 2000) => { let o = ''; for (let y = y0, k = 0; y < y1; y += step, k++) for (let x = x0 + (k % 2 ? 60 : 200); x < x1 - 120; x += 330) o += `M${x} ${y}q22 -16 44 0t44 0t44 0`; return thin(L(o)); };
 
 /* ---------- 1. Santorini ---------- */
 const santorini = () => {

@@ -53,7 +53,7 @@ $('wipe-line').src = templateURL(doll, false); $('wipe-color').src = templateURL
 $('wipe-range').oninput = e => $('wipe').style.setProperty('--p', e.target.value + '%');
 // gambar contoh baru dibuat saat kartunya hampir terlihat, supaya beranda cepat terbuka
 const peek = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { peek.unobserve(e.target); e.target.draw(); } }), { rootMargin: '600px' });
-for (const [id, set] of [['tpl-pojok', 'pojok'], ['tpl-dunia', 'dunia'], ['tpl-grid', undefined]]) $(id).append(...TEMPLATES.filter(t => t.set === set).map(t => {
+for (const [id, set] of [['tpl-cerita', 'cerita'], ['tpl-pojok', 'pojok'], ['tpl-dunia', 'dunia'], ['tpl-grid', undefined]]) $(id).append(...TEMPLATES.filter(t => t.set === set).map(t => {
   const pic = el('span', { className: 'pic' }), b = el('button', { className: 'open' }, pic, el('b', { textContent: t.name }), el('small', { textContent: t.note }));
   peek.observe(Object.assign(b, { draw: () => pic.append(el('img', { alt: '', src: templateURL(t, false) }), el('img', { alt: '', className: 'c', src: templateURL(t, true) })) }));
   b.onclick = () => openTemplate(t); return el('div', { className: 'card' }, b);
