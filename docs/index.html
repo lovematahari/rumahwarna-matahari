@@ -71,7 +71,7 @@
   <nav id="tools" aria-label="Alat gambar"></nav>
   <div id="stage">
     <canvas id="canvas" aria-label="Kanvas mewarnai"></canvas>
-    <label class="tg" id="o-pen"><input id="pen" type="checkbox" checked><span>Pensil</span></label>
+    <div id="pills"><label class="tg"><input id="lines" type="checkbox"><span>Warnai garis</span></label><label class="tg"><input id="pen" type="checkbox" checked><span>Pensil</span></label></div>
     <div id="zoom"><button id="zout" class="ib" aria-label="Perkecil"></button><button id="zfit" aria-label="Paskan ke layar">100%</button><button id="zin" class="ib" aria-label="Perbesar"></button></div>
     <div id="shapes" hidden>
       <div id="sh-list" role="group" aria-label="Bentuk garis"></div>
@@ -116,7 +116,7 @@
   <h2 id="auth-h">Masuk</h2><p id="auth-p">Supaya karyamu tersimpan di library sendiri.</p>
   <label id="f-name">Nama <input id="au-name" type="text" maxlength="40" autocomplete="name"></label>
   <label>Email <input id="au-email" type="email" required autocomplete="email"></label>
-  <label>Kata sandi <input id="au-pass" type="password" required minlength="8" maxlength="200"></label>
+  <div class="pw"><label for="au-pass">Kata sandi</label><input id="au-pass" type="password" required minlength="8" maxlength="200" autocapitalize="none" spellcheck="false"><button type="button" id="au-eye" class="ib"></button></div>
   <p class="err" id="auth-err" role="alert"></p>
   <button class="btn main" id="auth-go">Masuk</button>
   <button type="button" class="btn quiet" id="auth-flip"></button>

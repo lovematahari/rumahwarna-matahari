@@ -1,4 +1,5 @@
-// Mesin gambar. Dua lapisan: `px` (warna RGBA) di bawah, `ink` (alfa garis sketsa) di atas.
+// Mesin gambar. Lapisan: warna (RGBA) di bawah, `ink` (alfa garis sketsa) di atas, dan warna garis (RGBA, kosong = hitam).
+// `px` menunjuk lapisan yang sedang diwarnai: warna, atau warna garis saat lineMode menyala.
 // Supaya warna tidak keluar garis, kanvas dibagi jadi "bidang" (peta `lab`) yang dibatasi garis;
 // satu goresan hanya boleh mengubah piksel di bidang tempat goresan itu dimulai.
 
@@ -120,32 +121,50 @@ export class Engine {
     this.cursor = null; this.w = 0;
   }
 
-  load({ w, h, ink, px, gap = 0 }) {
+  load({ w, h, ink, px, tint, gap = 0 }) {
     this.w = w; this.h = h; this.gap = gap;
     this.ink = ink || new Uint8Array(w * h);
-    this.px = px || new Uint8ClampedArray(w * h * 4);
-    this.basePx = this.px.slice(); this.baseInk = this.ink.slice();
+    const layer = a => ({ px: a, base: a.slice() });
+    this.color = layer(px || new Uint8ClampedArray(w * h * 4)); this.tint = layer(tint || new Uint8ClampedArray(w * h * 4));
+    this.baseInk = this.ink.slice();
     this.cov = new Float32Array(w * h);
-    this.lab = null; this.st = null; this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
+    this.inkChanged(); this.st = null; this.setLineMode(false); this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
     for (const c of [this.colorCv, this.lineCv]) { c.width = w; c.height = h; }
     this.cc = this.colorCv.getContext('2d'); this.lc = this.lineCv.getContext('2d');
     this.push({ x0: 0, y0: 0, x1: w, y1: h }, true, true);
     this.fit(); this.onchange(false);
   }
-  labels() { return this.lab ||= labelRegions(this.ink, this.w, this.h, this.gap); }
+  setLineMode(on) { if (this.st) this.cancel(); this.lineMode = on; const l = on ? this.tint : this.color; this.px = l.px; this.basePx = l.base; }
+  inkChanged() { this.lab = this.mask = this.lineLab = null; }
+  labels() {
+    if (this.lineMode) return this.mask ||= this.ink.map(v => v ? 1 : 0);      // saat mewarnai garis: seluruh garis = satu bidang
+    return this.lab ||= labelRegions(this.ink, this.w, this.h, this.gap);
+  }
+  // Garis yang saling tersambung dapat nomor yang sama; dipakai alat Isi. Dicari yang terdekat karena garis tipis susah diketuk tepat.
+  lineAt(x, y) {
+    const { w, h, ink } = this, lab = this.lineLab ||= labelRegions(ink.map(v => v > 60 ? 0 : 255), w, h).map((v, i) => ink[i] ? v : 0);
+    const R = Math.ceil(16 / this.view.s); let best = R * R + 1, id = 0; x = Math.floor(x); y = Math.floor(y);
+    for (let v = Math.max(0, y - R); v <= Math.min(h - 1, y + R); v++) for (let u = Math.max(0, x - R); u <= Math.min(w - 1, x + R); u++) {
+      const d = (u - x) ** 2 + (v - y) ** 2; if (d < best && ink[v * w + u] > 60) { best = d; id = lab[v * w + u]; }
+    }
+    return id;
+  }
   setGap(g) { this.gap = g; this.lab = null; }
 
+  show(r, ink) { const l = !!ink || this.lineMode; this.push(r, !l, l); }
   // kirim kotak yang berubah ke kanvas pratinjau
   push(r, color, line) {
     const bw = r.x1 - r.x0, bh = r.y1 - r.y0; if (bw <= 0 || bh <= 0) return;
     const im = new ImageData(bw, bh), d = im.data, w = this.w;
     if (color) {
-      for (let y = 0; y < bh; y++) { const o = ((r.y0 + y) * w + r.x0) * 4; d.set(this.px.subarray(o, o + bw * 4), y * bw * 4); }
+      for (let y = 0; y < bh; y++) { const o = ((r.y0 + y) * w + r.x0) * 4; d.set(this.color.px.subarray(o, o + bw * 4), y * bw * 4); }
       this.cc.putImageData(im, r.x0, r.y0);
     }
     if (line) {
+      const T = this.tint.px;
       for (let y = 0, k = 0; y < bh; y++) for (let x = 0, i = (r.y0 + y) * w + r.x0; x < bw; x++, i++, k += 4) {
-        d[k] = INK_RGB[0]; d[k + 1] = INK_RGB[1]; d[k + 2] = INK_RGB[2]; d[k + 3] = this.ink[i];
+        const t = T[i * 4 + 3] / 255; for (let n = 0; n < 3; n++) d[k + n] = INK_RGB[n] + (T[i * 4 + n] - INK_RGB[n]) * t;
+        d[k + 3] = this.ink[i];
       }
       this.lc.putImageData(im, r.x0, r.y0);
     }
@@ -207,7 +226,8 @@ export class Engine {
   begin(tool, x, y, { color, size, opacity, pressure = 1 }) {
     const T = TOOLS[tool];
     let region = 0;
-    if (this.guard && !T.line) { region = this.regionAt(x, y); if (!region) return false; }
+    if (this.lineMode && !T.line) { region = 1; if (T.mode === 'wet') opacity = 1 - (1 - opacity) * .35; }   // di atas hitam tinta harus lebih menutup
+    else if (this.guard && !T.line) { region = this.regionAt(x, y); if (!region) return false; }
     this.st = { T, color, r: Math.max(.5, size / 2), op: opacity, region, lx: x, ly: y, mx: x, my: y, px: x, py: y, p: pressure, left: 0, box: null, buf: null };
     this.dab(x, y, pressure); this.flush();
     return true;
@@ -406,7 +426,7 @@ export class Engine {
     const x0 = Math.max(0, ox), y0 = Math.max(0, oy), x1 = Math.min(w, ox + N), y1 = Math.min(h, oy + N);
     if (x1 > x0 && y1 > y0) { s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1); }
   }
-  flush() { const s = this.st; if (s?.dirty) { this.push(s.dirty, !s.T.line, !!s.T.line); s.dirty = null; } }
+  flush() { const s = this.st; if (s?.dirty) { this.show(s.dirty, s.T.line); s.dirty = null; } }
   end() {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
@@ -415,7 +435,7 @@ export class Engine {
   }
   cancel() {
     const s = this.st; if (!s) return; this.st = null; if (!s.box) return;
-    this.copy(s.box, s.T.line); this.push(s.box, !s.T.line, !!s.T.line);
+    this.copy(s.box, s.T.line); this.show(s.box, s.T.line);
   }
   copy(b, line) {      // kembalikan isi kotak ke keadaan sebelum goresan
     for (let y = b.y0; y < b.y1; y++) {
@@ -427,8 +447,8 @@ export class Engine {
 
   /* ---------- isi bidang ---------- */
   fill(x, y, color, grad) {
-    const w = this.w, h = this.h, id = this.regionAt(x, y); if (!id) return false;
-    const lab = this.labels(), px = this.px; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    const w = this.w, h = this.h, id = this.lineMode ? this.lineAt(x, y) : this.regionAt(x, y); if (!id) return false;
+    const lab = this.lineMode ? this.lineLab : this.labels(), px = this.px; let x0 = w, y0 = h, x1 = 0, y1 = 0;
     let gx = 0, gy = 0, g2 = 1;
     if (grad) { gx = grad.x - x; gy = grad.y - y; g2 = gx * gx + gy * gy || 1; }
     const lut = grad && Array.from({ length: 257 }, (_, i) => mixRGB(color, grad.color, i / 256, this.pigment));
@@ -438,12 +458,13 @@ export class Engine {
       px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
       if (xx < x0) x0 = xx; if (xx >= x1) x1 = xx + 1; if (yy < y0) y0 = yy; if (yy >= y1) y1 = yy + 1;
     }
-    const b = { x0, y0, x1, y1 }; this.push(b, true); this.commit(b, false); return true;
+    const b = { x0, y0, x1, y1 }; this.show(b); this.commit(b, false); return true;
   }
   // Tempel gambar kecil (teks) di kotak b. outline: jadi garis sketsa yang bisa diwarnai; selain itu masuk lapisan warna.
   stamp(cv, x, y, outline) {
     const b = { x0: Math.max(0, x), y0: Math.max(0, y), x1: Math.min(this.w, x + cv.width), y1: Math.min(this.h, y + cv.height) };
     if (b.x1 <= b.x0 || b.y1 <= b.y0) return false;
+    const mode = this.lineMode; if (!outline && mode) this.setLineMode(false);          // teks berwarna selalu masuk lapisan warna
     const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, { px, ink } = this;
     for (let yy = b.y0; yy < b.y1; yy++) for (let xx = b.x0; xx < b.x1; xx++) {
       const k = ((yy - y) * cv.width + xx - x) * 4, a = d[k + 3] / 255; if (!a) continue;
@@ -453,42 +474,43 @@ export class Engine {
       for (let n = 0; n < 3; n++) px[o + n] = (d[k + n] * a + px[o + n] * ba * (1 - a)) / oa;
       px[o + 3] = Math.round(oa * 255);
     }
-    this.push(b, !outline, outline); this.commit(b, outline); return true;
+    this.show(b, outline); this.commit(b, outline); if (mode) this.setLineMode(true); return true;
   }
   clearColor() {
     this.px.fill(0); const b = { x0: 0, y0: 0, x1: this.w, y1: this.h };
-    this.push(b, true); this.commit(b, false);
+    this.show(b); this.commit(b, false);
   }
   pick(x, y) {
     x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= this.w || y >= this.h) return null;
-    const o = (y * this.w + x) * 4, a = this.px[o + 3] / 255;
-    return [0, 1, 2].map(k => Math.round(this.px[o + k] * a + 255 * (1 - a)));
+    const i = y * this.w + x, o = i * 4, line = this.lineMode && this.ink[i] > 60, P = line ? this.tint.px : this.color.px, a = P[o + 3] / 255;
+    return [0, 1, 2].map(k => Math.round(P[o + k] * a + (line ? INK_RGB[k] : 255) * (1 - a)));
   }
 
   /* ---------- urungkan / ulangi ---------- */
+  buffers(kind) { return kind === 'ink' ? [1, this.ink, this.baseInk] : [4, this[kind].px, this[kind].base]; }
   commit(b, line) {
-    const bw = b.x1 - b.x0, bh = b.y1 - b.y0, n = line ? 1 : 4, src = line ? this.baseInk : this.basePx, cur = line ? this.ink : this.px;
+    const kind = line ? 'ink' : this.lineMode ? 'tint' : 'color', bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, src] = this.buffers(kind);
     const patch = new Uint8Array(bw * bh * n);
     for (let y = 0; y < bh; y++) {
       const i = (b.y0 + y) * this.w + b.x0, a = i * n, z = a + bw * n;
       patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
     }
-    if (line) this.lab = null;
-    this.undoStack.push({ b, line, patch }); this.undoBytes += patch.length; this.redoStack = [];
+    if (line) this.inkChanged();
+    this.undoStack.push({ b, kind, patch }); this.undoBytes += patch.length; this.redoStack = [];
     while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= this.undoStack.shift().patch.length;
     this.onchange(true);
   }
   swap(from, to) {
     if (this.st) return; const e = from.pop(); if (!e) return;
-    const { b, line, patch } = e, bw = b.x1 - b.x0, bh = b.y1 - b.y0, n = line ? 1 : 4, base = line ? this.baseInk : this.basePx, cur = line ? this.ink : this.px;
+    const { b, kind, patch } = e, bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
     const inv = new Uint8Array(patch.length);
     for (let y = 0; y < bh; y++) {
       const a = ((b.y0 + y) * this.w + b.x0) * n, row = patch.subarray(y * bw * n, (y + 1) * bw * n);
       inv.set(cur.subarray(a, a + bw * n), y * bw * n); cur.set(row, a); base.set(row, a);
     }
-    if (line) this.lab = null;
+    if (kind === 'ink') this.inkChanged();
     this.undoBytes += to === this.undoStack ? patch.length : -patch.length;
-    to.push({ b, line, patch: inv }); this.push(b, !line, line); this.onchange(true);
+    to.push({ b, kind, patch: inv }); this.push(b, kind === 'color', kind !== 'color'); this.onchange(true);
   }
   undo() { this.swap(this.undoStack, this.redoStack); }
   redo() { this.swap(this.redoStack, this.undoStack); }
@@ -500,11 +522,27 @@ export class Engine {
     x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high';
     x.drawImage(this.colorCv, 0, 0, c.width, c.height); x.drawImage(this.lineCv, 0, 0, c.width, c.height); return c;
   }
+  // sketsa polos: garis hitam di kertas putih, tanpa warna apa pun
+  sketch() {
+    const c = document.createElement('canvas'), im = new ImageData(this.w, this.h); c.width = this.w; c.height = this.h;
+    for (let i = 0, o = 0; i < this.ink.length; i++, o += 4) { const t = this.ink[i] / 255; for (let n = 0; n < 3; n++) im.data[o + n] = 255 + (INK_RGB[n] - 255) * t; im.data[o + 3] = 255; }
+    c.getContext('2d').putImageData(im, 0, 0); return c;
+  }
   async export() {
     const blob = (c, type, q) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Gambar gagal dibuat')), type, q));
     const [line, color, thumb] = await Promise.all([blob(this.lineCv, 'image/png'), blob(this.colorCv, 'image/png'), blob(this.flat(640), 'image/jpeg', .85)]);
     return { line, color, thumb };
   }
+}
+
+// PNG garis yang tersimpan -> alfa garis dan warnanya (garis yang masih hitam dibiarkan kosong)
+export function splitLine(d) {
+  const n = d.length / 4, ink = new Uint8Array(n), tint = new Uint8ClampedArray(d.length);
+  for (let i = 0, o = 0; i < n; i++, o += 4) {
+    const a = ink[i] = d[o + 3]; if (!a) continue;
+    if (Math.max(Math.abs(d[o] - INK_RGB[0]), Math.abs(d[o + 1] - INK_RGB[1]), Math.abs(d[o + 2] - INK_RGB[2])) > 6 + 300 / a) { tint[o] = d[o]; tint[o + 1] = d[o + 1]; tint[o + 2] = d[o + 2]; tint[o + 3] = 255; }
+  }
+  return { ink, tint };
 }
 
 /* ---------- gambar -> lapisan garis ---------- */

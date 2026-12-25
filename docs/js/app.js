@@ -1,4 +1,4 @@
-import { Engine, TOOLS, mixRGB, loadImage, pixels, toInk, guessKind } from './engine.js';
+import { Engine, TOOLS, mixRGB, loadImage, pixels, toInk, guessKind, splitLine } from './engine.js';
 import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
 import { drawPen } from './pens.js';
@@ -7,7 +7,7 @@ import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandl
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const ICON = {
-  back: 'M15 5l-7 7 7 7', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', swap: 'M4 8h15l-4-4M20 16H5l4 4',
+  back: 'M15 5l-7 7 7 7', mata: 'M2 12c5-9 15-9 20 0c-5 9-15 9-20 0zM12 9a3 3 0 100 6 3 3 0 000-6z', matatutup: 'M2 12c5-9 15-9 20 0c-5 9-15 9-20 0zM12 9a3 3 0 100 6 3 3 0 000-6zM4 20L20 4', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', swap: 'M4 8h15l-4-4M20 16H5l4 4',
   isi: 'M4 12l8-8 8 8-8 8zM4 12h16M21 16c1.5 2 1.5 4 0 4s-1.5-2 0-4M9 7L6 3', gradasi: 'M4 4h16v16H4zM8 4v16M11 4v16M14.5 7v2M14.5 13v2M18 9v2M18 15v2', alkohol: 'M9 14l9-10 3 3-10 9zM9 14l-3 1-3 6 6-2 2-3', akrilik: 'M8 3h8v9H8zM8 12l1.5 4h5l1.5-4M10.5 16v3l3 2v-5', pensil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', cat: 'M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11zM9 14a3 3 0 003 3', airbrush: 'M9 10h7v11H9zM10 10V6h5v4M6 4h.01M3 7h.01M3 3h.01M6 8h.01', blend: 'M9 15a6 6 0 110-12 6 6 0 010 12zM15 21a6 6 0 110-12 6 6 0 010 12z',
   hapus: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', pena: 'M4 20c3-9 6-2 9-9 2-5 4-7 7-7M3 20h2', hapusgaris: 'M3 18c4-6 6 2 9-3M13 13l5-5 4 4-5 5h-3l-2-2z', pipet: 'M13 6l5 5M10 9l6 6M4 20l1-4 8-8 3 3-8 8zM16 8l3-3', teks: 'M5 7V4h14v3M12 4v16M9 20h6', geser: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
@@ -33,13 +33,15 @@ function authMode(s) {
   signup = s; $('auth-h').textContent = $('auth-go').textContent = s ? 'Daftar' : 'Masuk'; $('f-name').hidden = !s;
   $('auth-flip').textContent = s ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar'; $('auth-err').textContent = ''; $('au-pass').autocomplete = s ? 'new-password' : 'current-password';
 }
+function peekPass(on) { $('au-pass').type = on ? 'text' : 'password'; $('au-eye').innerHTML = icon(on ? 'matatutup' : 'mata'); $('au-eye').setAttribute('aria-pressed', on); $('au-eye').setAttribute('aria-label', on ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'); }
+$('au-eye').onclick = () => { peekPass($('au-pass').type === 'password'); $('au-pass').focus(); };
 $('auth-flip').onclick = () => authMode(!signup);
 $('d-auth').querySelector('form').onsubmit = async e => {
   e.preventDefault(); $('auth-go').disabled = true; $('auth-err').textContent = '';
   try { await store[signup ? 'register' : 'login']({ name: $('au-name').value, email: $('au-email').value, password: $('au-pass').value }); $('au-pass').value = ''; $('d-auth').close('ok'); }
   catch (x) { $('auth-err').textContent = x.message; } finally { $('auth-go').disabled = false; }
 };
-async function signIn(asNew) { authMode(!!asNew); await show($('d-auth')); if (store.user) refresh(); return !!store.user; }
+async function signIn(asNew) { authMode(!!asNew); peekPass(false); await show($('d-auth')); if (store.user) refresh(); return !!store.user; }
 $('account').onclick = async () => {
   if (!store.user) return signIn();
   if (store.mode !== 'claude' && await ask('Keluar dari akun?', `Kamu masuk sebagai ${store.user.name} (${store.user.email}).`, [['ya', 'Keluar', 1], ['', 'Batal']]) === 'ya') { await store.logout().catch(() => {}); refresh(); }
@@ -95,7 +97,7 @@ const homeErr = m => ask('Tidak bisa dibuka', m, [['', 'Tutup', 1]]);
 function openWork(meta, data, tool) {
   txt = shp = null; cur = { id: null, tpl: null, ...meta }; dirty = false; clearTimeout(saveT);
   $('home').hidden = true; $('editor').hidden = false; $('title').value = cur.title; $('m-ref').hidden = !cur.tpl; $('status').textContent = '';
-  eng.vw = 0; eng.load(data); eng.resize(); $('gap').value = eng.gap; $('gap-out').textContent = eng.gap; setTool(tool || (TOOLS[state.tool]?.line ? 'isi' : state.tool));
+  eng.vw = 0; eng.load(data); $('lines').checked = false; eng.resize(); $('gap').value = eng.gap; $('gap-out').textContent = eng.gap; setTool(tool || (TOOLS[state.tool]?.line ? 'isi' : state.tool));
   setTimeout(() => eng.labels(), 60);
 }
 async function openTemplate(t) {
@@ -107,8 +109,7 @@ async function openSaved(w) {
   try {
     const u = await store.open(w), [l, c] = await Promise.all([loadImage(u.line), loadImage(u.color)]);
     URL.revokeObjectURL(u.line); URL.revokeObjectURL(u.color);
-    const a = pixels(l, w.w, w.h), ink = new Uint8Array(w.w * w.h); for (let i = 0; i < ink.length; i++) ink[i] = a[i * 4 + 3];
-    openWork({ id: w.id, title: w.title }, { w: w.w, h: w.h, gap: w.gap, ink, px: new Uint8ClampedArray(pixels(c, w.w, w.h)) }); $('status').textContent = 'Tersimpan';
+    openWork({ id: w.id, title: w.title }, { w: w.w, h: w.h, gap: w.gap, ...splitLine(pixels(l, w.w, w.h)), px: new Uint8ClampedArray(pixels(c, w.w, w.h)) }); $('status').textContent = 'Tersimpan';
   } catch (e) { homeErr(e.message); }
 }
 
@@ -184,10 +185,9 @@ $('menu').onclick = async () => {
   placeText();
   const v = await show($('d-menu')), name = ($('title').value.trim() || 'karya').replace(/[\\/:*?"<>|]+/g, '-');
   if (v === 'ref') { $('ref-img').src = templateURL(cur.tpl, true); show($('d-ref')); }
-  if (v === 'clear') eng.clearColor(), toast('Warna dihapus. Tekan urungkan untuk mengembalikan.');
+  if (v === 'clear') eng.clearColor(), toast(eng.lineMode ? 'Semua garis kembali hitam. Tekan urungkan untuk membatalkan.' : 'Warna dihapus. Tekan urungkan untuk mengembalikan.');
   if (v === 'png' || v === 'line') {
-    let c = eng.flat();
-    if (v === 'line') { const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(eng.lineCv, 0, 0); }
+    const c = v === 'line' ? eng.sketch() : eng.flat();
     c.toBlob(async b => { try { await store.download(name + (v === 'line' ? ' (garis)' : '') + '.png', b); } catch (e) { toast(e.message); } }, 'image/png');
   }
 };
@@ -195,6 +195,7 @@ $('menu').onclick = async () => {
 /* ---------- alat ---------- */
 const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['teks', 'Teks', 't'], ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
 const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
+const LINETIP = { isi: 'Ketuk garisnya: semua garis yang tersambung ikut berwarna', gradasi: 'Tarik dari sebuah garis: warnanya berubah dari A ke B' };
 const state = { tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
 if (!LIST.some(t => t && t[0] === state.tool)) state.tool = 'isi';
 $('tools').append(...LIST.map(t => {
@@ -206,7 +207,7 @@ function setTool(t) {
   if (t !== 'teks') placeText(); else placeShape();
   state.tool = t; mem.set('tool', t); const T = TOOLS[t];
   for (const b of $('tools').querySelectorAll('button')) { const on = b.dataset.t === t; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
-  $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line; textUI(); shapeUI(); $('tip').hidden = !!T || !!txt; $('tip').textContent = TIP[t] || '';
+  $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line || eng.lineMode; textUI(); shapeUI(); $('tip').hidden = !!T || !!txt; $('tip').textContent = eng.lineMode && LINETIP[t] || TIP[t] || '';
   if (T) { const c = cfg(); $('size').value = fromSize(c.size); $('op').value = c.op; $('op-name').textContent = t === 'blend' ? 'Kekuatan' : 'Kepekatan'; outs(); }
   $('canvas').className = t === 'geser' ? 'hand' : T ? '' : 'aim'; eng.cursor = null; eng.paint();
 }
@@ -214,6 +215,11 @@ const outs = () => { const c = cfg(); $('size-out').textContent = c.size < 10 ? 
 $('size').oninput = e => { cfg().size = toSize(+e.target.value); outs(); mem.set('sets', state.sets); eng.cursor = { x: eng.vw / 2, y: eng.vh / 2, r: cfg().size / 2 }; eng.paint(); };
 $('size').onchange = () => { eng.cursor = null; eng.paint(); };
 $('op').oninput = e => { cfg().op = +e.target.value; outs(); mem.set('sets', state.sets); };
+$('lines').onchange = e => {      // on: semua alat warna hanya mengenai garis
+  placeText(); eng.setLineMode(e.target.checked);
+  setTool(eng.lineMode && ['pena', 'hapusgaris', 'teks', 'geser', 'pipet'].includes(state.tool) ? 'akrilik' : state.tool);
+  toast(eng.lineMode ? 'Sekarang kamu mewarnai garisnya. Warna di dalam bidang aman' : 'Garis dikunci lagi. Sekarang kamu mewarnai bidangnya');
+};
 $('guard').onchange = e => { eng.guard = e.target.checked; toast(eng.guard ? 'Warna dikunci di bidang tempat kamu mulai' : 'Warna bebas melewati garis'); };
 $('pigment').onchange = e => { eng.pigment = e.target.checked; drawMix(); };
 $('gap').oninput = e => $('gap-out').textContent = e.target.value; $('gap').onchange = e => { eng.setGap(+e.target.value); markDirty(); };
@@ -427,7 +433,7 @@ addEventListener('keydown', e => {
   if (k === '0') eng.fit(); if (k === '+' || k === '=') eng.zoomAt(1.25); if (k === '-') eng.zoomAt(.8); if (k === 'x') $('cswap').click();
   if ((k === '[' || k === ']') && TOOLS[state.tool]) { const c = cfg(); c.size = Math.min(400, Math.max(2, c.size * (k === ']' ? 1.15 : 1 / 1.15))); $('size').value = fromSize(c.size); outs(); if (eng.cursor) { eng.cursor.r = c.size / 2; eng.paint(); } }
   if (shp && k === 'enter' && !e.target.matches('button')) { placeShape(); return; } if (shp && ['escape', 'delete', 'backspace'].includes(k)) { e.preventDefault(); dropShape(); return; }
-  if (k === 'n') $('pen').click();
+  if (k === 'n') $('pen').click(); if (k === 'c') $('lines').click();
   const t = LIST.find(t => t && t[2] === k); if (t) { setTool(t[0]); if (t[0] === 'teks' && !txt) { e.preventDefault(); writeText(); } }
 });
 addEventListener('keyup', e => { if (e.key === ' ') { space = false; if (state.tool !== 'geser') cv.classList.remove('hand'); } });
