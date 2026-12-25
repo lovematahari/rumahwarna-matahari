@@ -3,7 +3,7 @@ import { OHUHU } from './ohuhu.js';
 import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
 import { drawPen } from './pens.js';
-import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles } from './shapes.js';
+import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles, bounds, moveShape } from './shapes.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -208,7 +208,7 @@ $('menu').onclick = async () => {
 
 /* ---------- alat ---------- */
 const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['teks', 'Teks', 't'], ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
-const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Garis ini juga jadi batas warna', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
+const TIP = { isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Kalau lewat tepi, kertasnya ikut melebar', geser: 'Tarik untuk menggeser, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
 const LINETIP = { isi: 'Ketuk garisnya: semua garis yang tersambung ikut berwarna', gradasi: 'Tarik dari sebuah garis: warnanya berubah dari A ke B' };
 const state = { tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
 if (!LIST.some(t => t && t[0] === state.tool)) state.tool = 'isi';
@@ -269,9 +269,17 @@ async function writeText(x, y) {
 }
 function textUI() { $('o-text').hidden = !txt; if (txt) $('undo').disabled = false; else if (!shp) $('undo').disabled = !eng.undoStack.length; }
 function dropText() { txt = null; setTool('teks'); }
+// Kotak yang dibutuhkan bentuk atau teks yang belum dipasang; kosong kalau semuanya masih di dalam kertas
+const penW = () => state.sets.pena?.size || TOOLS.pena.size;
+function needBox() {
+  if (shp) { const r = penW() / 2 + 2, [a, b, c, d] = bounds(shp); return a < 0 || b < 0 || c > eng.w || d > eng.h ? [a - r, b - r, c + r, d + r] : null; }
+  if (txt) { const [w, h] = textBox(txt), a = txt.rot * Math.PI / 180, W = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2, H = (Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2; return [txt.x - W, txt.y - H, txt.x + W, txt.y + H]; }
+}
+eng.ghost = () => { const q = needBox(); return q && eng.room(...q); };
+eng.onfull = () => toast('Kertasnya sudah ukuran paling besar');
 function placeText() {
   placeShape();
-  if (!txt) return; const t = txt; txt = null;
+  if (!txt) return; const t = txt, [mx, my] = eng.makeRoom(...needBox()); txt = null; t.x += mx; t.y += my;
   const [w, h] = textBox(t), a = t.rot * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 4, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 4;
   // batasi ke bagian yang ada di dalam kertas
   const x0 = Math.max(0, Math.floor(t.x - W / 2)), y0 = Math.max(0, Math.floor(t.y - H / 2)), x1 = Math.min(eng.w, Math.ceil(t.x + W / 2)), y1 = Math.min(eng.h, Math.ceil(t.y + H / 2));
@@ -279,6 +287,7 @@ function placeText() {
     const c = document.createElement('canvas'); c.width = x1 - x0; c.height = y1 - y0; paintText(c.getContext('2d'), { ...t, x: t.x - x0, y: t.y - y0 }, state.a);
     eng.stamp(c, x0, y0, t.style === 'garis'); if (t.style === 'isi') used(state.a);
   }
+  eng.undoGrow(); eng.settleView();
   textUI(); eng.paint();
 }
 $('tx-size').oninput = e => { if (txt) { txt.size = +e.target.value; eng.paint(); } }; $('tx-rot').oninput = e => { if (txt) { const v = +e.target.value; txt.rot = Math.abs(v) < 3 ? 0 : v; eng.paint(); } };
@@ -295,13 +304,13 @@ function shapeUI() {
 function strokeShape(c, s, width, color) { tracePath(c, s); c.lineWidth = width; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = color; c.stroke(); }
 function dropShape() { shp = null; shapeUI(); eng.paint(); }
 function placeShape() {
-  if (!shp) return; const s = shp, lw = state.sets.pena?.size || TOOLS.pena.size; shp = null;
+  if (!shp) return; const s = shp, lw = penW(), q = needBox(); if (q) moveShape(s, ...eng.makeRoom(...q)); shp = null;
   const c = document.createElement('canvas'); c.width = eng.w; c.height = eng.h; const x = c.getContext('2d', { willReadFrequently: true }); strokeShape(x, s, lw, '#000');
   // cari kotak terkecil yang berisi garis
   const d = x.getImageData(0, 0, eng.w, eng.h).data; let x0 = eng.w, y0 = eng.h, x1 = -1, y1 = -1;
   for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i]) { const u = n % eng.w, v = n / eng.w | 0; if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
   if (x1 >= 0) { const k = document.createElement('canvas'); k.width = x1 - x0 + 1; k.height = y1 - y0 + 1; k.getContext('2d').drawImage(c, -x0, -y0); eng.stamp(k, x0, y0, true); }
-  shapeUI(); eng.paint();
+  eng.undoGrow(); if (!act) eng.settleView(); shapeUI(); eng.paint();
 }
 $('sh-no').onclick = dropShape; $('sh-ok').onclick = placeShape;
 
@@ -414,7 +423,7 @@ cv.addEventListener('pointermove', e => {
     else if (act.k === 'pick') pick(...eng.toDoc(...p));
     else if (act.k === 'teks') { const [x, y] = eng.toDoc(...p); txt.x = x + act.dx; txt.y = y + act.dy; }
     else if (act.k === 'ubah') dragShape(shp, act.id, act.from, ...eng.toDoc(...p));
-    else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); act.made = true; } shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
+    else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); [act.x, act.y] = eng.toDoc(...act.p); act.made = true; } shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
     else if (act.k === 'gradasi') { eng.cursor = { x: act.p[0], y: act.p[1], to: p }; eng.paint(); return; }
     else if (act.k === 'draw') { const all = e.getCoalescedEvents?.() || []; for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); }
   }
@@ -437,7 +446,7 @@ const up2 = (e, cancelled) => {
     eng.cursor = null; const [x, y] = eng.toDoc(...p);
     if (far < 8) toast(TIP.gradasi); else if (eng.fill(a.x, a.y, hexRGB(state.a), { x, y, color: hexRGB(state.b) })) { used(state.b); used(state.a); }
   }
-  if (e.pointerType === 'touch') eng.cursor = null; eng.paint();
+  if (e.pointerType === 'touch') eng.cursor = null; if (a.k === 'baru') eng.settleView(); eng.paint();
 };
 cv.addEventListener('pointerup', e => up2(e)); cv.addEventListener('pointercancel', e => up2(e, true));
 cv.addEventListener('pointerleave', () => { if (!act) { eng.cursor = null; eng.paint(); } });

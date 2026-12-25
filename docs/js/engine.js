@@ -110,6 +110,9 @@ const GRAIN = (() => {          // tekstur kertas 256x256 untuk pensil
   return o;
 })();
 
+// Kertas melebar sendiri: PAD = tambahan setelah garis yang lewat tepi. Batas: 4096 per sisi (batas database) dan 7,5 juta piksel (memori tablet dan ukuran file).
+const PAD = 240, SIDE = 4096, AREA = 7.5e6;
+
 export class Engine {
   constructor(canvas) {
     this.cv = canvas; this.cx = canvas.getContext('2d');
@@ -117,7 +120,7 @@ export class Engine {
     this.view = { s: 1, x: 0, y: 0 };
     this.guard = true; this.pigment = true; this.gap = 0;
     this.undoStack = []; this.redoStack = [];
-    this.onchange = () => {}; this.onview = () => {};
+    this.onchange = () => {}; this.onview = () => {}; this.onfull = () => {}; this.grown = null; this.needFit = false;
     this.cursor = null; this.w = 0;
   }
 
@@ -128,7 +131,7 @@ export class Engine {
     this.color = layer(px || new Uint8ClampedArray(w * h * 4)); this.tint = layer(tint || new Uint8ClampedArray(w * h * 4));
     this.baseInk = this.ink.slice();
     this.cov = new Float32Array(w * h);
-    this.inkChanged(); this.st = null; this.setLineMode(false); this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
+    this.grown = null; this.needFit = false; this.inkChanged(); this.st = null; this.setLineMode(false); this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
     for (const c of [this.colorCv, this.lineCv]) { c.width = w; c.height = h; }
     this.cc = this.colorCv.getContext('2d'); this.lc = this.lineCv.getContext('2d');
     this.push({ x0: 0, y0: 0, x1: w, y1: h }, true, true);
@@ -149,6 +152,37 @@ export class Engine {
     }
     return id;
   }
+  /* ---------- kertas melebar ---------- */
+  // Berapa kertas harus bertambah supaya kotak ini muat? full = batas tercapai, jadi sebagian tidak muat.
+  room(x0, y0, x1, y1) {
+    const { w, h } = this, need = v => v > 0 ? Math.ceil(v) + PAD : 0, g = { l: need(-x0), t: need(-y0), r: need(x1 - w), b: need(y1 - h), full: false };
+    if (!(g.l || g.t || g.r || g.b)) return null;
+    const cut = (a, b, max) => { const sum = g[a] + g[b]; if (sum <= max) return; max = Math.max(0, max); const want = sum - PAD * ((g[a] > 0) + (g[b] > 0)); if (want > max) g.full = true; g[a] = Math.floor(g[a] * max / sum); g[b] = Math.floor(g[b] * max / sum); };
+    cut('l', 'r', Math.min(SIDE, Math.floor(AREA / h)) - w); cut('t', 'b', Math.min(SIDE, Math.floor(AREA / (w + g.l + g.r))) - h);
+    return g;
+  }
+  // Lebarkan kertas untuk goresan yang sedang dibuat; ikut dibatalkan kalau goresannya diurungkan. Hasil: pergeseran titik nol.
+  makeRoom(x0, y0, x1, y1) {
+    const g = this.room(x0, y0, x1, y1); if (!g) return [0, 0];
+    if (g.l || g.t || g.r || g.b) { this.extend(g); const o = this.grown ||= { l: 0, t: 0, r: 0, b: 0 }; for (const k in o) o[k] += g[k]; }
+    if (g.full && !this.st?.full) { if (this.st) this.st.full = true; this.onfull(); }
+    return [g.l, g.t];
+  }
+  extend({ l, t, r, b }, sign = 1) {      // sign -1 = kembalikan ke ukuran sebelumnya
+    l *= sign; t *= sign; r *= sign; b *= sign;
+    const { w, h } = this, W = w + l + r, H = h + t + b, xs = Math.max(0, -l), xe = Math.min(w, w + r), ys = Math.max(0, -t), ye = Math.min(h, h + b);
+    const re = (a, n) => { const o = new a.constructor(W * H * n); for (let y = ys; y < ye; y++) o.set(a.subarray((y * w + xs) * n, (y * w + xe) * n), ((y + t) * W + xs + l) * n); return o; };
+    for (const k of [this.color, this.tint]) { k.px = re(k.px, 4); k.base = re(k.base, 4); }
+    this.ink = re(this.ink, 1); this.baseInk = re(this.baseInk, 1); this.cov = re(this.cov, 1);
+    const now = this.lineMode ? this.tint : this.color; this.px = now.px; this.basePx = now.base; this.w = W; this.h = H; this.inkChanged();
+    for (const k of ['colorCv', 'lineCv']) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(this[k], l, t); this[k].width = 0; this[k] = c; }
+    this.cc = this.colorCv.getContext('2d'); this.lc = this.lineCv.getContext('2d');
+    const s = this.st; if (s) { for (const k of ['lx', 'mx', 'px']) s[k] += l; for (const k of ['ly', 'my', 'py']) s[k] += t; for (const q of new Set([s.box, s.dirty])) if (q) { q.x0 += l; q.x1 += l; q.y0 += t; q.y1 += t; } }
+    this.view.x -= l * this.view.s; this.view.y -= t * this.view.s; this.minS = this.fitS() * .5;     // gambar tetap diam di layar
+    if (this.fitted) { this.fitted = false; this.needFit = true; } this.onview(); this.paint();
+  }
+  undoGrow() { if (this.grown) { const g = this.grown; this.grown = null; this.extend(g, -1); this.settleView(); } }
+  settleView() { if (this.needFit) this.fit(); }      // tadi seluruh kertas terlihat, jadi tampilkan lagi seluruhnya
   setGap(g) { this.gap = g; this.lab = null; }
 
   show(r, ink) { const l = !!ink || this.lineMode; this.push(r, !l, l); }
@@ -182,18 +216,19 @@ export class Engine {
     this.dpr = d; this.vw = b.width; this.vh = b.height;
     if (first || this.fitted) this.fit(); else { this.view.x += dx; this.view.y += dy; this.paint(); }
   }
+  fitS() { const m = this.vw < 600 ? 12 : 28; return Math.min((this.vw - m * 2) / this.w, (this.vh - m * 2) / this.h); }
   fit() {
     if (!this.w || !this.vw) return;
-    const m = this.vw < 600 ? 12 : 28, s = Math.min((this.vw - m * 2) / this.w, (this.vh - m * 2) / this.h);
+    const s = this.fitS(); this.needFit = false;
     this.view = { s, x: (this.vw - this.w * s) / 2, y: (this.vh - this.h * s) / 2 };
     this.fitted = true; this.minS = s * .5; this.paint(); this.onview();
   }
   zoomAt(k, cx = this.vw / 2, cy = this.vh / 2) {
     const v = this.view, s = Math.min(24, Math.max(this.minS || .05, v.s * k)), r = s / v.s;
     v.x = cx - (cx - v.x) * r; v.y = cy - (cy - v.y) * r; v.s = s;
-    this.fitted = false; this.clampView(); this.paint(); this.onview();
+    this.fitted = this.needFit = false; this.clampView(); this.paint(); this.onview();
   }
-  pan(dx, dy) { this.view.x += dx; this.view.y += dy; this.fitted = false; this.clampView(); this.paint(); }
+  pan(dx, dy) { this.view.x += dx; this.view.y += dy; this.fitted = this.needFit = false; this.clampView(); this.paint(); }
   clampView() {
     const v = this.view, m = 60;
     v.x = Math.min(this.vw - m, Math.max(m - this.w * v.s, v.x)); v.y = Math.min(this.vh - m, Math.max(m - this.h * v.s, v.y));
@@ -206,6 +241,8 @@ export class Engine {
     c.setTransform(d * v.s, 0, 0, d * v.s, d * v.x, d * v.y);
     c.save(); c.shadowColor = 'rgba(20,10,40,.28)'; c.shadowBlur = 22 * d; c.shadowOffsetY = 5 * d;
     c.fillStyle = '#fff'; c.fillRect(0, 0, this.w, this.h); c.restore();
+    const g = this.ghost?.();              // calon kertas tambahan untuk bentuk atau teks yang belum dipasang
+    if (g) { const q = [-g.l, -g.t, this.w + g.l + g.r, this.h + g.t + g.b]; c.save(); c.fillStyle = 'rgba(255,255,255,.86)'; c.beginPath(); c.rect(...q); c.rect(0, 0, this.w, this.h); c.fill('evenodd'); c.setLineDash([9 / v.s, 7 / v.s]); c.lineWidth = 2 / v.s; c.strokeStyle = '#3a7bd5'; c.strokeRect(...q); c.restore(); }
     c.imageSmoothingEnabled = v.s * d < 5; c.imageSmoothingQuality = 'high';
     c.drawImage(this.colorCv, 0, 0); c.drawImage(this.lineCv, 0, 0);
     const k = this.cursor;
@@ -235,6 +272,9 @@ export class Engine {
   // haluskan lintasan dengan kurva kuadratik lewat titik tengah
   move(x, y, pressure = 1) {
     const s = this.st; if (!s) return;
+    if (s.T.line && !s.T.erase && (x < 0 || y < 0 || x > this.w || y > this.h)) {
+      const R = s.r + 2, X = [x, s.lx, s.mx, s.px], Y = [y, s.ly, s.my, s.py], [l, t] = this.makeRoom(Math.min(...X) - R, Math.min(...Y) - R, Math.max(...X) + R, Math.max(...Y) + R); x += l; y += t;
+    }
     const mx = (s.px + x) / 2, my = (s.py + y) / 2;
     const len = Math.hypot(s.px - s.mx, s.py - s.my) + Math.hypot(mx - s.px, my - s.py);
     const n = Math.max(1, Math.ceil(len / 3));
@@ -431,11 +471,11 @@ export class Engine {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
     if (s.T.mode === 'wet') this.settle();
-    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line);
+    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line); else this.undoGrow(); this.settleView();
   }
   cancel() {
-    const s = this.st; if (!s) return; this.st = null; if (!s.box) return;
-    this.copy(s.box, s.T.line); this.show(s.box, s.T.line);
+    const s = this.st; if (!s) return; this.st = null; if (s.box) { this.copy(s.box, s.T.line); this.show(s.box, s.T.line); }
+    this.undoGrow();
   }
   copy(b, line) {      // kembalikan isi kotak ke keadaan sebelum goresan
     for (let y = b.y0; y < b.y1; y++) {
@@ -496,13 +536,14 @@ export class Engine {
       patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
     }
     if (line) this.inkChanged();
-    this.undoStack.push({ b, kind, patch }); this.undoBytes += patch.length; this.redoStack = [];
+    this.undoStack.push({ b, kind, patch, grow: this.grown }); this.grown = null; this.undoBytes += patch.length; this.redoStack = [];
     while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= this.undoStack.shift().patch.length;
     this.onchange(true);
   }
   swap(from, to) {
     if (this.st) return; const e = from.pop(); if (!e) return;
-    const { b, kind, patch } = e, bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
+    const { b, kind, patch, grow } = e, back = from === this.undoStack; if (grow && !back) this.extend(grow);
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
     const inv = new Uint8Array(patch.length);
     for (let y = 0; y < bh; y++) {
       const a = ((b.y0 + y) * this.w + b.x0) * n, row = patch.subarray(y * bw * n, (y + 1) * bw * n);
@@ -510,7 +551,8 @@ export class Engine {
     }
     if (kind === 'ink') this.inkChanged();
     this.undoBytes += to === this.undoStack ? patch.length : -patch.length;
-    to.push({ b, kind, patch: inv }); this.push(b, kind === 'color', kind !== 'color'); this.onchange(true);
+    to.push({ b, kind, patch: inv, grow }); this.push(b, kind === 'color', kind !== 'color');
+    if (grow && back) this.extend(grow, -1); this.settleView(); this.onchange(true);
   }
   undo() { this.swap(this.undoStack, this.redoStack); }
   redo() { this.swap(this.redoStack, this.undoStack); }
@@ -530,7 +572,11 @@ export class Engine {
   }
   async export() {
     const blob = (c, type, q) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Gambar gagal dibuat')), type, q));
-    const [line, color, thumb] = await Promise.all([blob(this.lineCv, 'image/png'), blob(this.colorCv, 'image/png'), blob(this.flat(640), 'image/jpeg', .85)]);
+    const { w, h } = this, px = this.color.px; let [line, color, thumb] = await Promise.all([blob(this.lineCv, 'image/png'), blob(this.colorCv, 'image/png'), blob(this.flat(640), 'image/jpeg', .85)]);
+    if (color.size > 14e6) {        // batas simpan 15 MB per file: kurangi kehalusan warna sedikit, hampir tidak terlihat
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const im = new ImageData(w, h), d = im.data; for (let i = 0; i < d.length; i++) d[i] = i % 4 === 3 ? px[i] : Math.min(255, (px[i] & 248) + 4);
+      c.getContext('2d').putImageData(im, 0, 0); color = await blob(c, 'image/png');
+    }
     return { line, color, thumb };
   }
 }

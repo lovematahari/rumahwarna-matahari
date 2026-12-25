@@ -54,6 +54,17 @@ export function tracePath(c, s) {
   pts.forEach(([x, y], i) => i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y))); c.closePath();
 }
 
+// Kotak yang benar-benar dilewati garisnya: [x0, y0, x1, y1]
+export function bounds(s) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity]; let p = [0, 0];
+  const add = (x, y) => { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); p = [x, y]; };
+  const curve = (...q) => { const a = [p, ...q]; for (let i = 1; i <= 24; i++) { let k = a; const t = i / 24; while (k.length > 1) k = k.slice(1).map((v, j) => [k[j][0] + (v[0] - k[j][0]) * t, k[j][1] + (v[1] - k[j][1]) * t]); add(...k[0]); } };
+  tracePath({ beginPath() {}, closePath() {}, moveTo: add, lineTo: add, quadraticCurveTo: (a, c, x, y) => curve([a, c], [x, y]), bezierCurveTo: (a, c, d, e, x, y) => curve([a, c], [d, e], [x, y]),
+    ellipse: (cx, cy, rx, ry, r) => { const X = Math.hypot(rx * Math.cos(r), ry * Math.sin(r)), Y = Math.hypot(rx * Math.sin(r), ry * Math.cos(r)); add(cx - X, cy - Y); add(cx + X, cy + Y); } }, s);
+  return b;
+}
+export function moveShape(s, dx, dy) { if (open(s)) s.nodes = s.nodes.map(([x, y]) => [x + dx, y + dy]); else { s.cx += dx; s.cy += dy; } }
+
 // px = panjang satu piksel layar dalam satuan gambar
 export function handles(s, px) {
   if (open(s)) return s.nodes.map(([x, y], i) => ({ id: 'n' + i, x, y, mid: i > 0 && i < s.nodes.length - 1 }));

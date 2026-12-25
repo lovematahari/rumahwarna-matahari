@@ -60,3 +60,5 @@ docker compose up -d --build
 ```
 
 HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cadangkan folder itu.
+
+**Kertas melebar sendiri.** Garis, bentuk, atau teks yang lewat tepi membuat kertas bertambah, paling besar 4096 per sisi dan 7,5 juta piksel (`PAD`, `SIDE`, `AREA` di `docs/js/engine.js`; batas sisi juga ada di `supabase.sql`).
