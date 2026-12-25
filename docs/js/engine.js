@@ -265,7 +265,8 @@ export class Engine {
     let region = 0;
     if (this.lineMode && !T.line) { region = 1; if (T.mode === 'wet') opacity = 1 - (1 - opacity) * .35; }   // di atas hitam tinta harus lebih menutup
     else if (this.guard && !T.line) { region = this.regionAt(x, y); if (!region) return false; }
-    this.st = { T, color, r: Math.max(.5, size / 2), op: opacity, region, lx: x, ly: y, mx: x, my: y, px: x, py: y, p: pressure, left: 0, box: null, buf: null };
+    this.st = { T, color, r: Math.max(.5, size / 2), op: opacity, region, lx: x, ly: y, mx: x, my: y, px: x, py: y, p: pressure, left: 0, box: null, buf: null, seek: !!T.erase && !T.line && !this.lineMode };
+    if (this.st.seek) this.seekErase(x, y, Math.min(this.st.r, Math.max(3, 5 / this.view.s)), true);
     this.dab(x, y, pressure); this.flush();
     return true;
   }
@@ -296,8 +297,20 @@ export class Engine {
     if (!b) return { x0, y0, x1, y1 };
     b.x0 = Math.min(b.x0, x0); b.y0 = Math.min(b.y0, y0); b.x1 = Math.max(b.x1, x1); b.y1 = Math.max(b.y1, y1); return b;
   }
+  // Penghapus saat "Warnai garis" mati: satu goresan menghapus warna garis ATAU warna bidang, tidak keduanya.
+  // Mulai tepat di garis berwarna = warna garis. Selain itu ditentukan oleh warna pertama yang tersentuh; bidang didahulukan.
+  seekErase(cx, cy, r, onlyLine) {
+    const s = this.st, { w, h, ink } = this, C = this.color.px, T = this.tint.px, lab = s.region ? this.labels() : null; let line = false;
+    for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(h, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(w, cx + r); x++) {
+      if ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2 > r * r) continue; const i = y * w + x;
+      if (!onlyLine && C[i * 4 + 3] > 8 && (!lab || lab[i] === s.region)) { s.seek = false; return; }
+      if (ink[i] > 60 && T[i * 4 + 3] > 8) line = true;
+    }
+    if (line) { s.seek = false; s.temp = true; s.region = 1; this.lineMode = true; this.px = this.tint.px; this.basePx = this.tint.base; }
+  }
   dab(cx, cy, p) {
     const s = this.st, { T, region } = s, w = this.w, r = Math.max(.5, s.r * (.35 + .65 * p));
+    if (s.seek) { this.seekErase(cx, cy, r); if (s.seek) return; return this.dab(cx, cy, p); }
     if (T.mode === 'smudge') return this.smudge(cx, cy, r, p);
     if (T.mode === 'wet') return this.wet(cx, cy, r);
     const x0 = Math.max(0, Math.floor(cx - r - 1)), y0 = Math.max(0, Math.floor(cy - r - 1));
@@ -471,11 +484,11 @@ export class Engine {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
     if (s.T.mode === 'wet') this.settle();
-    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line); else this.undoGrow(); this.settleView();
+    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line); else this.undoGrow(); this.settleView(); if (s.temp) this.setLineMode(false);
   }
   cancel() {
     const s = this.st; if (!s) return; this.st = null; if (s.box) { this.copy(s.box, s.T.line); this.show(s.box, s.T.line); }
-    this.undoGrow();
+    this.undoGrow(); if (s.temp) this.setLineMode(false);
   }
   copy(b, line) {      // kembalikan isi kotak ke keadaan sebelum goresan
     for (let y = b.y0; y < b.y1; y++) {
