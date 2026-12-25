@@ -1,4 +1,5 @@
 import { Engine, TOOLS, mixRGB, loadImage, pixels, toInk, guessKind, splitLine } from './engine.js';
+import { OHUHU } from './ohuhu.js';
 import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
 import { drawPen } from './pens.js';
@@ -319,6 +320,7 @@ eng.overlay = c => {
 /* ---------- warna ---------- */
 const PAL = {
   'Semua (224)': '',
+  'Ohuhu 320': '',
   'Rumah boneka': '#ee5a52 #ff8f6b #ffb067 #ffd23f #fff0b8 #f27ba5 #ffb7cf #ffd9e6 #8f7fe0 #b79ce0 #3d5a98 #7cc6e8 #cfeefa #7ed0c0 #6cbf6a #a5dc86 #a8703f #e6b980 #fff3e0 #5b6478 #2a2233 #8a8396 #c9ccd6 #ffffff',
   'Little corner': '#ee7d72 #f7a89e #fbd3de #f3a3b8 #f2a066 #f3c9a0 #f7c65b #fff0b8 #a9cf8c #c6e2a8 #6aae72 #7ec3b4 #b6ded3 #cfe9f5 #8fb8e8 #4f5f9c #b7a0de #dcd6f2 #8a7f9c #5b5470 #a8754c #c98f5e #e6b98a #fff1de',
   'Bunga': '#fde4ec #f9b4c8 #f07fa6 #d94a7e #a82456 #ffd9c7 #ff9f80 #ee5f4f #c0332f #fff3b0 #ffd84d #f2a81d #e6d6f7 #bb97e0 #8456b8 #553082 #cfe0fb #86a9ec #4a68c4 #dcefc4 #9cc973 #5b9a4b #2f6238 #fffdf8',
@@ -345,6 +347,16 @@ const hsvRgb = (h, s, v) => [5, 3, 1].map(n => { const k = (n + h / 60) % 6; ret
 // Palet lengkap: 24 rona, lalu cokelat, kulit, dan abu-abu. Tiap baris 8 warna dari muda ke tua.
 PAL['Semua (224)'] = [...Array.from({ length: 24 }, (_, i) => [[.13, 1], [.28, 1], [.46, .98], [.68, .95], [.88, .88], [.92, .68], [.92, .48], [.88, .3]].map(([s, v]) => rgbHex(hsvRgb(i * 15, s, v)))).flat(),
   '#f7e6d2 #e8c9a4 #d3a574 #b98250 #966238 #724626 #4f2e18 #331c0e #ffe9dc #fbd2b9 #f0b48f #dc9168 #be7049 #95502f #6b361f #42200f #f3efe6 #dcd5c6 #bdb5a3 #988f7d #766e5f #575045 #3a352e #211e1a #ffffff #e6e6ea #c8c8d0 #a4a4b0 #7d7d8b #585866 #33333f #000000'].join(' ');
+// Ohuhu 320: tiap kotak memuat kode spidolnya, dan bisa dicari dengan kode baru, kode lama, atau nama
+PAL['Ohuhu 320'] = OHUHU.flatMap(g => g[1].map(m => m.hex)).join(' ');
+const MARKER = new Map(OHUHU.flatMap(g => g[1].map(m => [m.hex, m])));
+function drawOhuhu() {
+  const q = $('mk-find').value.trim().toLowerCase(), hit = m => !q || m.code.toLowerCase().startsWith(q) || m.old.toLowerCase().startsWith(q) || m.name.toLowerCase().includes(q);
+  const out = OHUHU.flatMap(([group, list]) => { const l = list.filter(hit); return l.length ? [el('h4', { textContent: `${group} (${l.length})` }), ...l.map(m => { const b = swatch(m.hex, `${m.code} ${m.name}`); b.title = `${m.code} ${m.name}, kode lama ${m.old}`; b.textContent = m.code; b.style.color = lum(m.hex) > 125 ? '#1d1626' : '#fff'; return b; })] : []; });
+  $('swatches').replaceChildren(...(out.length ? out : [el('p', { textContent: 'Tidak ada yang cocok. Coba kode lain, misalnya YR11.' })]));
+}
+$('mk-find').oninput = () => { drawOhuhu(); $('swatches').scrollTop = 0; };
+const markerName = () => { const m = MARKER.get(state[state.slot]); $('mk-name').textContent = m ? `${m.code} ${m.name} (kode lama ${m.old})` : 'Ketuk warna untuk melihat namanya'; };
 let hsv = [0, 0, 1];
 const swatch = (c, name) => { const b = el('button', { title: c }); b.setAttribute('aria-label', name || 'Warna ' + c); b.style.setProperty('--c', c); b.onclick = () => setColor(c); return b; };
 function drawMix() { const a = hexRGB(state.a), b = hexRGB(state.b); $('mix').replaceChildren(...Array.from({ length: 8 }, (_, i) => swatch(rgbHex(mixRGB(a, b, i / 7, eng.pigment)), 'Campuran ' + (i + 1)))); }
@@ -354,7 +366,7 @@ function setColor(hex, from) {
   for (const k of ['a', 'b']) { const e = $('c' + k); e.style.setProperty('--c', state[k]); e.style.setProperty('--t', lum(state[k]) > 140 ? '#2a2233' : '#fff'); e.setAttribute('aria-pressed', state.slot === k); }
   $('chip').style.setProperty('--c', state.a); if (from !== 'hex') $('hex').value = hex; if (from !== 'hue') $('hue').value = hsv[0];
   $('sv').style.setProperty('--h', `hsl(${hsv[0]} 100% 50%)`); $('sv').setAttribute('aria-valuetext', hex); const d = $('sv').firstElementChild; d.style.left = hsv[1] * 100 + '%'; d.style.top = (1 - hsv[2]) * 100 + '%'; d.style.background = hex;
-  if (txt) eng.paint(); drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet', 'teks'].includes(state.tool)) setTool('alkohol');
+  markerName(); if (txt) eng.paint(); drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet', 'teks'].includes(state.tool)) setTool('alkohol');
 }
 $('ca').onclick = () => { state.slot = 'a'; setColor(state.a); }; $('cb').onclick = () => { state.slot = 'b'; setColor(state.b); };
 $('cswap').onclick = () => { [state.a, state.b] = [state.b, state.a]; setColor(state[state.slot]); };
@@ -364,7 +376,7 @@ const svAt = e => { const r = $('sv').getBoundingClientRect(), k = v => Math.min
 $('sv').onpointerdown = e => { $('sv').setPointerCapture(e.pointerId); svAt(e); }; $('sv').onpointermove = e => { if (e.buttons) svAt(e); };
 $('sv').onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (!d) return; e.preventDefault(); hsv[1] = Math.min(1, Math.max(0, hsv[1] + d[0] * .03)); hsv[2] = Math.min(1, Math.max(0, hsv[2] + d[1] * .03)); setColor(rgbHex(hsvRgb(...hsv)), 'hsv'); };
 $('pal').append(...Object.keys(PAL).map(k => el('option', { textContent: k }))); $('pal').value = PAL[mem.get('pal', '')] ? mem.get('pal', '') : 'Rumah boneka';
-$('pal').onchange = () => { mem.set('pal', $('pal').value); $('swatches').replaceChildren(...PAL[$('pal').value].split(' ').map(c => swatch(c))); }; $('pal').onchange();
+$('pal').onchange = () => { mem.set('pal', $('pal').value); const o = $('pal').value === 'Ohuhu 320'; $('mk').hidden = !o; $('swatches').classList.toggle('mk', o); $('swatches').scrollTop = 0; if (o) drawOhuhu(); else $('swatches').replaceChildren(...PAL[$('pal').value].split(' ').map(c => swatch(c))); }; $('pal').onchange();
 const drawRecent = () => { $('recent').parentElement.hidden = !state.recent.length; $('recent').replaceChildren(...state.recent.map(c => swatch(c))); };
 function used(c) { if (state.recent[0] === c) return; state.recent = [c, ...state.recent.filter(x => x !== c)].slice(0, 16); mem.set('recent', state.recent); drawRecent(); }
 const panel = o => { $('panel').classList.toggle('open', o); $('chip').setAttribute('aria-expanded', $('panel').classList.contains('open')); };

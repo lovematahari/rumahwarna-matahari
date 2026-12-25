@@ -96,3 +96,6 @@ dialog form{display:grid;gap:14px;position:relative}dialog h2{font-size:25px;pad
 @media(max-width:520px){#pills{flex-direction:column;gap:8px;align-items:flex-start}#o-text{gap:8px}#o-text .btn{padding:6px 10px;font-size:14px}#status{display:none}.bar{padding:0 4px;gap:0}.bar .btn{padding:6px 12px}#o-guard span{font-size:13px;white-space:normal;width:44px;line-height:1.1}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:520px){.thumbs{width:64px}.thumbs img+img{display:none}.cat>summary{gap:12px;min-height:80px}.cat>.grid{grid-template-columns:1fr 1fr;gap:18px 12px;padding:8px 12px 20px}.cat .pic{aspect-ratio:1}.cat .card b{font-size:15px}}
+#mk{display:grid;gap:6px;margin:8px 0}#mk input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:16px}#mk-name{font-size:14px;line-height:1.35;min-height:19px}
+#swatches.mk{grid-template-columns:repeat(5,1fr);align-content:start;max-height:360px;padding-right:4px}#swatches.mk button{aspect-ratio:auto;height:36px;font-size:12px;font-weight:700;letter-spacing:-.02em}#swatches.mk button:hover{transform:none;outline:2px solid var(--ink);outline-offset:-2px}#swatches.mk h4,#swatches.mk p{grid-column:1/-1;margin:6px 0 0;font-size:13px}
+@media(max-width:520px){#swatches.mk button{height:44px}}
