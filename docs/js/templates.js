@@ -3,6 +3,7 @@ import { setMode, INK, f, R, C, E, P, L, D, G, thin, rep, pol, flower, leaf, pot
 import { CORNERS } from './corners.js';
 import { SCENES } from './scenes.js';
 import { STORIES } from './stories.js';
+import { COZY } from './cozy.js';
 
 /* ---------- 1. rumah boneka ---------- */
 function dollhouse() {
@@ -273,12 +274,12 @@ export const TEMPLATES = [
   { id: 'bawah-laut', name: 'Bawah laut', note: 'Penyu, ikan, peti harta', w: 2000, h: 1500, draw: sea },
   { id: 'mandala', name: 'Mandala bunga', note: 'Simetris, bagus untuk gradasi', w: 1700, h: 1700, draw: mandala },
   { id: 'taman-kupu', name: 'Taman kupu-kupu', note: 'Mawar, tulip, daun', w: 1500, h: 1900, draw: garden },
-  ...CORNERS, ...SCENES, ...STORIES,
+  ...CORNERS, ...SCENES, ...STORIES, ...COZY,
 ];
 
 export function templateSVG(t, colored = false) {
   const W = t.line || 5; setMode(colored, W);
   const body = t.draw(); setMode(false);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${t.w}" height="${t.h}" viewBox="0 0 ${t.w} ${t.h}"><g stroke="${INK}" stroke-width="${W}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${t.w}" height="${t.h}" viewBox="0 0 ${t.box || t.w} ${t.box || t.h}"><g stroke="${INK}" stroke-width="${W}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
 }
 export const templateURL = (t, colored) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(templateSVG(t, colored));
