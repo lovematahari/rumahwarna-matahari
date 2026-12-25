@@ -110,6 +110,9 @@ const GRAIN = (() => {          // tekstur kertas 256x256 untuk pensil
   return o;
 })();
 
+const over = (v, a) => Math.round(v + (255 - v) * a / 255);      // garis hitam sepekat a di atas v
+const cut = (src, w, b) => { const n = b.x1 - b.x0, o = new Uint8Array(n * (b.y1 - b.y0)); for (let y = b.y0; y < b.y1; y++) o.set(src.subarray(y * w + b.x0, y * w + b.x1), (y - b.y0) * n); return o; };
+const bytes = e => e.patch.length + (e.more ? e.more.bare.length : 0);
 // Kertas melebar sendiri: PAD = tambahan setelah garis yang lewat tepi. Batas: 4096 per sisi (batas database) dan 7,5 juta piksel (memori tablet dan ukuran file).
 const PAD = 240, SIDE = 4096, AREA = 7.5e6;
 
@@ -129,7 +132,7 @@ export class Engine {
     this.ink = ink || new Uint8Array(w * h);
     const layer = a => ({ px: a, base: a.slice() });
     this.color = layer(px || new Uint8ClampedArray(w * h * 4)); this.tint = layer(tint || new Uint8ClampedArray(w * h * 4));
-    this.baseInk = this.ink.slice();
+    this.baseInk = this.ink.slice(); this.bare = this.ink.slice(); this.shapes = []; this.lifted = null;
     this.cov = new Float32Array(w * h);
     this.grown = null; this.needFit = false; this.inkChanged(); this.st = null; this.setLineMode(false); this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
     for (const c of [this.colorCv, this.lineCv]) { c.width = w; c.height = h; }
@@ -173,7 +176,9 @@ export class Engine {
     const { w, h } = this, W = w + l + r, H = h + t + b, xs = Math.max(0, -l), xe = Math.min(w, w + r), ys = Math.max(0, -t), ye = Math.min(h, h + b);
     const re = (a, n) => { const o = new a.constructor(W * H * n); for (let y = ys; y < ye; y++) o.set(a.subarray((y * w + xs) * n, (y * w + xe) * n), ((y + t) * W + xs + l) * n); return o; };
     for (const k of [this.color, this.tint]) { k.px = re(k.px, 4); k.base = re(k.base, 4); }
-    this.ink = re(this.ink, 1); this.baseInk = re(this.baseInk, 1); this.cov = re(this.cov, 1);
+    this.ink = re(this.ink, 1); this.baseInk = re(this.baseInk, 1); this.bare = re(this.bare, 1);
+    const old = this.shapes; this.shapes = old.map(q => ({ ...q, x: q.x + l, y: q.y + t, dx: q.dx + l, dy: q.dy + t })); if (this.lifted) this.lifted = this.shapes[old.indexOf(this.lifted)];
+    this.cov = re(this.cov, 1);
     const now = this.lineMode ? this.tint : this.color; this.px = now.px; this.basePx = now.base; this.w = W; this.h = H; this.inkChanged();
     for (const k of ['colorCv', 'lineCv']) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(this[k], l, t); this[k].width = 0; this[k] = c; }
     this.cc = this.colorCv.getContext('2d'); this.lc = this.lineCv.getContext('2d');
@@ -484,7 +489,7 @@ export class Engine {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
     if (s.T.mode === 'wet') this.settle();
-    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line); else this.undoGrow(); this.settleView(); if (s.temp) this.setLineMode(false);
+    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line, { stroke: s }); else this.undoGrow(); this.settleView(); if (s.temp) this.setLineMode(false);
   }
   cancel() {
     const s = this.st; if (!s) return; this.st = null; if (s.box) { this.copy(s.box, s.T.line); this.show(s.box, s.T.line); }
@@ -513,6 +518,44 @@ export class Engine {
     }
     const b = { x0, y0, x1, y1 }; this.show(b); this.commit(b, false); return true;
   }
+  /* ---------- bentuk yang masih bisa digeser ---------- */
+  // bare = garis tanpa bentuk; shapes = bentuk terpasang { s, lw, x, y, w, h, a: kepekatan tiap piksel, dx, dy: pergeseran sejak dipasang }.
+  // Isi daftar tidak pernah diubah di tempat, jadi riwayat urungkan cukup menyimpan daftarnya.
+  overShape(q, b, fn) {
+    for (let y = Math.max(0, q.y, b.y0); y < Math.min(this.h, q.y + q.h, b.y1); y++) for (let x = Math.max(0, q.x, b.x0); x < Math.min(this.w, q.x + q.w, b.x1); x++) { const a = q.a[(y - q.y) * q.w + x - q.x]; if (a) fn(y * this.w + x, a); }
+  }
+  boxOf(q) { return { x0: Math.max(0, q.x), y0: Math.max(0, q.y), x1: Math.min(this.w, q.x + q.w), y1: Math.min(this.h, q.y + q.h) }; }
+  lift(q) {      // angkat dari kertas; baseInk tetap menyimpan keadaan semula
+    const b = this.boxOf(q); this.lifted = q; this.overShape(q, b, i => { this.ink[i] = this.bare[i]; });
+    for (const o of this.shapes) if (o !== q) this.overShape(o, b, (i, a) => { const k = (i % this.w - q.x) + (Math.floor(i / this.w) - q.y) * q.w; if (q.a[k]) this.ink[i] = over(this.ink[i], a); });
+    this.inkChanged(); this.show(b, true);
+  }
+  drop() {       // taruh kembali seperti semula
+    const q = this.lifted; if (!q) return; const b = this.boxOf(q); this.lifted = null;
+    for (let y = b.y0; y < b.y1; y++) { const i = y * this.w + b.x0, j = y * this.w + b.x1; this.ink.set(this.baseInk.subarray(i, j), i); }
+    this.inkChanged(); this.show(b, true);
+  }
+  // Pasang bentuk baru, atau yang sedang diangkat; tanpa cv: buang yang diangkat. Jadi satu langkah urungkan.
+  setShape(cv, x, y, s, lw) {
+    const old = this.lifted; let list = this.shapes.filter(q => q !== old), b = old && this.boxOf(old);
+    if (cv) {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, q = { s, lw, x, y, w: cv.width, h: cv.height, a: new Uint8Array(d.length / 4), dx: 0, dy: 0 }; for (let i = 0; i < q.a.length; i++) q.a[i] = d[i * 4 + 3];
+      const n = this.boxOf(q); this.overShape(q, n, (i, a) => { this.ink[i] = over(this.ink[i], a); }); list = [...list, q]; b = b ? this.grow(b, n.x0, n.y0, n.x1, n.y1) : n;
+    }
+    if (!b) return; this.lifted = null; this.show(b, true); this.commit(b, true, { list });
+  }
+  hasColor(q) { let hit = false; this.overShape(q, this.boxOf(q), i => { if (this.color.px[i * 4 + 3] > 8 || this.tint.px[i * 4 + 3] > 8) hit = true; }); return hit; }
+  // Catat perubahan garis ke bare. how: { list } bentuk; { stroke } pena atau hapus garis; { ink } teks. Hasil: keadaan sebelumnya untuk urungkan.
+  note(b, how) {
+    const { w, cov, bare } = this, list = this.shapes, bb = { ...b }, st = how.stroke, each = fn => { for (let y = b.y0; y < b.y1; y++) for (let x = b.x0, i = y * w + x; x < b.x1; x++, i++) fn(i); };
+    // bentuk yang sebagian dihapus atau tertutup teks tidak bisa digeser lagi: jadikan garis biasa
+    const hit = how.list || st && !st.T.erase ? [] : list.filter(q => { let t = false; this.overShape(q, b, i => { if (st ? cov[i] * st.op > .02 : this.ink[i] !== this.baseInk[i]) t = true; }); return t; });
+    for (const q of hit) { const n = this.boxOf(q); this.grow(bb, n.x0, n.y0, n.x1, n.y1); }
+    const old = cut(bare, w, bb); for (const q of hit) this.overShape(q, bb, (i, a) => { bare[i] = over(bare[i], a); });
+    if (st) each(i => { const t = cov[i] * st.op; if (t) bare[i] = st.T.erase ? bare[i] * (1 - t) : Math.max(bare[i], t * 255); });
+    else if (how.ink) each(i => { if (this.ink[i] !== this.baseInk[i]) bare[i] = this.ink[i]; });
+    this.shapes = how.list || list.filter(q => !hit.includes(q)); return { bb, bare: old, list };
+  }
   // Tempel gambar kecil (teks) di kotak b. outline: jadi garis sketsa yang bisa diwarnai; selain itu masuk lapisan warna.
   stamp(cv, x, y, outline) {
     const b = { x0: Math.max(0, x), y0: Math.max(0, y), x1: Math.min(this.w, x + cv.width), y1: Math.min(this.h, y + cv.height) };
@@ -527,7 +570,7 @@ export class Engine {
       for (let n = 0; n < 3; n++) px[o + n] = (d[k + n] * a + px[o + n] * ba * (1 - a)) / oa;
       px[o + 3] = Math.round(oa * 255);
     }
-    this.show(b, outline); this.commit(b, outline); if (mode) this.setLineMode(true); return true;
+    this.show(b, outline); this.commit(b, outline, { ink: true }); if (mode) this.setLineMode(true); return true;
   }
   clearColor() {
     this.px.fill(0); const b = { x0: 0, y0: 0, x1: this.w, y1: this.h };
@@ -541,7 +584,8 @@ export class Engine {
 
   /* ---------- urungkan / ulangi ---------- */
   buffers(kind) { return kind === 'ink' ? [1, this.ink, this.baseInk] : [4, this[kind].px, this[kind].base]; }
-  commit(b, line) {
+  commit(b, line, how) {
+    const more = line ? this.note(b, how) : null;
     const kind = line ? 'ink' : this.lineMode ? 'tint' : 'color', bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, src] = this.buffers(kind);
     const patch = new Uint8Array(bw * bh * n);
     for (let y = 0; y < bh; y++) {
@@ -549,22 +593,26 @@ export class Engine {
       patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
     }
     if (line) this.inkChanged();
-    this.undoStack.push({ b, kind, patch, grow: this.grown }); this.grown = null; this.undoBytes += patch.length; this.redoStack = [];
-    while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= this.undoStack.shift().patch.length;
+    const e = { b, kind, patch, grow: this.grown, more }; this.undoStack.push(e); this.grown = null; this.undoBytes += bytes(e); this.redoStack = [];
+    while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= bytes(this.undoStack.shift());
     this.onchange(true);
   }
   swap(from, to) {
-    if (this.st) return; const e = from.pop(); if (!e) return;
-    const { b, kind, patch, grow } = e, back = from === this.undoStack; if (grow && !back) this.extend(grow);
+    if (this.st || this.lifted) return; const e = from.pop(); if (!e) return;
+    const { b, kind, patch, grow, more } = e, back = from === this.undoStack; if (grow && !back) this.extend(grow);
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
     const inv = new Uint8Array(patch.length);
     for (let y = 0; y < bh; y++) {
       const a = ((b.y0 + y) * this.w + b.x0) * n, row = patch.subarray(y * bw * n, (y + 1) * bw * n);
       inv.set(cur.subarray(a, a + bw * n), y * bw * n); cur.set(row, a); base.set(row, a);
     }
-    if (kind === 'ink') this.inkChanged();
-    this.undoBytes += to === this.undoStack ? patch.length : -patch.length;
-    to.push({ b, kind, patch: inv, grow }); this.push(b, kind === 'color', kind !== 'color');
+    if (kind === 'ink') {
+      this.inkChanged(); const { bb } = more, now = { bb, bare: cut(this.bare, this.w, bb), list: this.shapes }, n = bb.x1 - bb.x0;
+      for (let y = bb.y0; y < bb.y1; y++) this.bare.set(more.bare.subarray((y - bb.y0) * n, (y - bb.y0 + 1) * n), y * this.w + bb.x0);
+      this.shapes = more.list; e.more = now;
+    }
+    this.undoBytes += to === this.undoStack ? bytes(e) : -bytes(e);
+    to.push({ b, kind, patch: inv, grow, more: e.more }); this.push(b, kind === 'color', kind !== 'color');
     if (grow && back) this.extend(grow, -1); this.settleView(); this.onchange(true);
   }
   undo() { this.swap(this.undoStack, this.redoStack); }

@@ -81,6 +81,12 @@ export function hitShape(s, x, y, px, touch) {
   if (!open(s)) { const [u, v] = local(s, x, y); return Math.abs(u) < s.w / 2 + 10 * px && Math.abs(v) < s.h / 2 + 10 * px ? 'geser' : null; }
   const c = document.createElement('canvas').getContext('2d'); tracePath(c, s); c.lineWidth = R * 2; return c.isPointInStroke(x, y) ? 'geser' : null;
 }
+// Bentuk terpasang mana yang diketuk? Garisnya didahulukan, lalu bentuk tertutup terkecil yang berisi titik itu.
+export function pickShape(list, x, y, px, touch) {
+  const c = document.createElement('canvas').getContext('2d'); let best = null, size = Infinity;
+  for (const s of list.toReversed()) { tracePath(c, s); c.lineWidth = (touch ? 40 : 24) * px; if (c.isPointInStroke(x, y)) return list.indexOf(s); if (!open(s) && s.w * s.h < size && c.isPointInPath(x, y)) { best = s; size = s.w * s.h; } }
+  return best ? list.indexOf(best) : -1;
+}
 export function dragShape(s, id, from, x, y) {   // from: { s: salinan awal, x, y } saat mulai digeser
   const o = from.s, dx = x - from.x, dy = y - from.y;
   if (id === 'geser') { if (open(s)) s.nodes = o.nodes.map(([a, b]) => [a + dx, b + dy]); else { s.cx = o.cx + dx; s.cy = o.cy + dy; } return; }

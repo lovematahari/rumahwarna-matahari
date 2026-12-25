@@ -63,4 +63,6 @@ HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cad
 
 **Hapus** juga menghapus warna garis walau "Warnai garis" mati: mulai gosok dari garisnya, atau dari bidang yang masih kosong. Garis hitamnya tetap ada.
 
+**Bentuk bisa dipindah lagi.** Dengan alat Pena garis (bentuk apa pun selain Bebas) atau Geser, ketuk bentuk yang sudah terpasang. Berlaku selama gambar belum ditutup; bentuk yang sebagian dihapus menjadi garis biasa, dan warna tidak ikut pindah.
+
 **Kertas melebar sendiri.** Garis, bentuk, atau teks yang lewat tepi membuat kertas bertambah, paling besar 4096 per sisi dan 7,5 juta piksel (`PAD`, `SIDE`, `AREA` di `docs/js/engine.js`; batas sisi juga ada di `supabase.sql`).
