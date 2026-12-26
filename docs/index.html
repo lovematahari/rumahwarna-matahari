@@ -18,7 +18,8 @@
     <claude-share></claude-share>
   </header>
   <main>
-    <section class="band hero">
+    <section class="band hero" id="hero">
+      <canvas id="house" role="img" aria-label="Rumah boneka 3D dengan ruangan berisi perabot. Ketuk untuk mewarnai, tarik untuk memutar"></canvas>
       <div>
         <h1>Mau mewarnai apa hari ini?</h1>
         <p>Pilih sketsa, upload gambarmu, atau gambar sendiri. Warnanya tetap di dalam garis dan bisa di-blend sampai halus.</p>
@@ -33,6 +34,7 @@
         <img id="wipe-color" alt="">
         <input id="wipe-range" type="range" min="0" max="100" value="56" aria-label="Geser untuk melihat sketsa dan contoh warna">
       </div>
+      <p class="hint"><span>Ketuk untuk mewarnai, tarik untuk memutar</span><button id="shuffle">Acak warna</button></p>
     </section>
     <section class="band" id="library">
       <h2>Library kamu</h2>

@@ -20,6 +20,16 @@ document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = icon('x')
 
 const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rw-' + k, JSON.stringify(v)); } catch { /* penyimpanan peramban dimatikan */ } } };
 
+/* ---------- rumah 3D di beranda ---------- */
+// Gambar biasa (wipe) tetap tampil sampai 3D siap, dan dipakai seterusnya kalau perangkat tidak mendukung.
+(async () => {
+  try {
+    const { createHouse } = await import('./house3d.js'), dark = matchMedia('(prefers-color-scheme: dark)'), night = () => (document.documentElement.dataset.theme || (dark.matches ? 'dark' : 'light')) === 'dark';
+    const h = createHouse($('house'), { still: matchMedia('(prefers-reduced-motion: reduce)').matches, night: night() }), hero = $('hero'); hero.classList.add('d3');
+    h.onlost = () => hero.classList.remove('d3'); $('shuffle').onclick = h.shuffle; dark.onchange = () => h.setNight(night()); new MutationObserver(() => h.setNight(night())).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  } catch (e) { console.info('Rumah 3D tidak tersedia:', e.message); }
+})();
+
 /* ---------- suara ---------- */
 const sound = createSound({ bg: false, kind: 'musik', fx: false, vol: 60, ...mem.get('sound', {}) });
 $('s-kind').append(...AMBIENT.map(([v, t]) => { const r = el('input', { type: 'radio', name: 'skind', value: v }); r.onchange = () => { sound.set.kind = v; sound.set.bg = true; soundUI(); }; return el('label', {}, r, el('span', { textContent: t })); }));
