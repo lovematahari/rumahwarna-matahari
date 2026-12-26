@@ -4,6 +4,7 @@ import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
 import { drawPen } from './pens.js';
 import { createSound, SONGS, NATURE } from './sound.js';
+import { createGame } from './game.js';
 import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles, bounds, moveShape, pickShape } from './shapes.js';
 
 const $ = id => document.getElementById(id);
@@ -22,11 +23,12 @@ const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k
 
 /* ---------- beranda 3D ---------- */
 // Gambar biasa (wipe) tetap tampil sampai 3D siap, dan dipakai seterusnya kalau perangkat tidak mendukung.
+let stage3 = null;
 (async () => {
   try {
     const { createStage } = await import('./house3d.js'), root = $('home'), spot = $('wipe'), show3 = on => { root.classList.toggle('d3', on); spot.classList.toggle('off', on); };
     const h = createStage($('house'), $('paper'), { spot, still: matchMedia('(prefers-reduced-motion: reduce)').matches });
-    h.onlost = () => show3(false); h.oncalm = () => root.classList.add('calm'); $('shuffle').onclick = h.shuffle; show3(true); h.start();
+    h.onlost = () => show3(false); h.oncalm = () => root.classList.add('calm'); $('shuffle').onclick = h.shuffle; show3(true); h.start(); stage3 = h;
   } catch (e) { console.info('Tampilan 3D tidak tersedia:', e.message); }
 })();
 // Kartu miring mengikuti kursor
@@ -99,12 +101,14 @@ $('cats').append(...CATS.map(([id, name, note, set]) => {
   return d;
 }));
 $('go-doll').onclick = () => openTemplate(doll);
+const game = createGame({ $, el, mem, store, onwin: (c, r) => { for (const x of [r.left - 20, r.right + 20]) stage3?.splash?.(x, r.top + r.height * (.25 + Math.random() * .5), c); } });
+$('go-game').onclick = () => $('game').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 $('go-upload').onclick = () => $('file').click();
 $('go-draw').onclick = async () => { const v = await show($('d-new')); if (v) { const [w, h] = v.split('x').map(Number); openWork({ title: 'Gambarku' }, { w, h, gap: 2 }, 'pena'); } };
 
 const when = t => new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 async function refresh() {
-  await ready;
+  await ready; game.sync();
   $('account').hidden = store.mode === 'claude' && !store.user;
   $('account').textContent = store.user ? store.user.name : 'Masuk'; $('account').disabled = store.mode === 'claude'; $('account').style.cursor = store.mode === 'claude' ? 'default' : '';
   const note = $('lib-note'), grid = $('lib-grid'); grid.replaceChildren();

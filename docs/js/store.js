@@ -86,6 +86,9 @@ function supabaseStore({ url, key }) {
       const get = async k => URL.createObjectURL(await (await call(`/storage/v1/object/authenticated/${B}/${file(w.id, w.ver, k)}`)).blob());
       const [line, color] = await Promise.all([get('line'), get('color')]); return { line, color };
     },
+    // Poin game ikut data akun, jadi tidak perlu tabel baru
+    async getGame() { return (await (await call('/auth/v1/user')).json()).user_metadata?.game; },
+    setGame: game => call('/auth/v1/user', { method: 'PUT', json: { data: { game } } }),
     download: saveFile,
   };
   return S;

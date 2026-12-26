@@ -149,7 +149,7 @@ export function createStage(canvas, paper, { spot, still = false, adapt = true }
   function wake() { if (!raf && visible) raf = requestAnimationFrame(frame); }
 
   /* ---------- kursor dan sentuhan di seluruh halaman ---------- */
-  const ray = new T.Raycaster(), busy = e => !visible || e.target.closest?.('button,a,input,select,textarea,label,summary,dialog,.card,.wipe:not(.off)'), top = () => still ? 0 : scrollY;
+  const ray = new T.Raycaster(), busy = e => !visible || e.target.closest?.('button,a,input,select,textarea,label,summary,dialog,.card,#g-board,.wipe:not(.off)'), top = () => still ? 0 : scrollY;
   const find = e => { if (!seenHouse) return; ray.setFromCamera(new T.Vector2(e.clientX / w * 2 - 1, 1 - (e.clientY + scrollY - top()) / hgt * 2), cam); return ray.intersectObjects(hits, false)[0]?.object.userData.part; };
   const pageY = e => e.clientY + scrollY;
   addEventListener('pointerdown', e => { if (e.button || busy(e)) return; const p = find(e); drag = { x: e.clientX, y: e.clientY, yaw: goYaw, pitch: goPitch, far: 0, house: !!p, p }; if (p && e.pointerType === 'mouse') e.preventDefault(); });
@@ -167,6 +167,6 @@ export function createStage(canvas, paper, { spot, still = false, adapt = true }
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); visible = false; api.onlost(); });
   addEventListener('resize', resize); new ResizeObserver(() => { const on = !!spot.offsetParent; if (on !== visible) { visible = on; last = performance.now(); document.body.style.cursor = ''; if (on) resize(); } else if (on) { if (still) resize(); else measure(); } }).observe(document.getElementById('home'));
   document.addEventListener('visibilitychange', () => { last = performance.now(); });
-  const api = { shuffle, start: resize, onlost() {}, oncalm() {}, stats: () => ({ parts: parts.length, on: parts.filter(p => p.on).length, calls: gl.info.render.calls, tri: gl.info.render.triangles, yaw, still, time, queue: queue.length, toys: toys.stats(), blots: blots.count() }) };
+  const api = { splash(x, y, c) { if (!still) blots.splash(x, y + scrollY, time, c); }, shuffle, start: resize, onlost() {}, oncalm() {}, stats: () => ({ parts: parts.length, on: parts.filter(p => p.on).length, calls: gl.info.render.calls, tri: gl.info.render.triangles, yaw, still, time, queue: queue.length, toys: toys.stats(), blots: blots.count() }) };
   return api;
 }

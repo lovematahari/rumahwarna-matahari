@@ -26,6 +26,7 @@ const PLACE = [
   ['bunga', '#hero', .9, .055, 24, 2], ['hati', '#hero', .93, .97, 17, 2],
   ['spidol', '#library', .72, 84, 40, 1], ['kuas', '#library', .83, 118, 44, 0], ['bunga', '#library', .935, 78, 32, 1], ['bintang', '#library', .97, .9, 24], ['pensil', '#library', .02, .8, 36],
   ['pelangi', '#sketsa', .72, 88, 38, 0], ['krayon', '#sketsa', .84, 92, 38, 1], ['donat', '#sketsa', .945, 84, 32, 0], ['kubus', '#sketsa', .985, .35, 24], ['hati', '#sketsa', .015, .5, 24], ['spidol', '#sketsa', .985, .7, 34], ['bintang', '#sketsa', .015, .86, 24],
+  ['kubus', '#game', .74, 84, 30, 0], ['bunga', '#game', .85, 92, 34, 1], ['bintang', '#game', .945, 80, 32, 0], ['pensil', '#game', .02, .55, 36], ['ember', '#game', .98, .6, 28],
   ['kuas', '#bye', .1, .3, 46, 1], ['palet', '#bye', .9, .32, 46, 1], ['pensil', '#bye', .2, .78, 42, 0], ['ember', '#bye', .82, .8, 38, 0],
 ];
 
