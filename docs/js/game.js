@@ -6,10 +6,11 @@ const PRAISE = [
   [98, ['Sempurna! Matamu tajam banget', 'Luar biasa, persis sama!', 'Kamu jago banget meracik warna']], [90, ['Keren, hampir kembar!', 'Kamu pintar baca warna', 'Wah, tipis banget bedanya']], [78, ['Bagus! Tinggal sedikit lagi', 'Matamu makin terlatih', 'Mantap, sudah mirip']],
   [60, ['Lumayan mirip, arahnya sudah benar', 'Bagus, kamu sudah dekat']], [40, ['Berani mencoba itu keren', 'Sudah mulai kelihatan arahnya']], [0, ['Tidak apa-apa, tiap campuran itu latihan', 'Seniman hebat juga sering salah campur. Coba lagi, ya']],
 ];
-const css = c => `rgb(${c.join()})`, pick = a => a[Math.floor(Math.random() * a.length)], num = n => n.toLocaleString('id-ID'), MAX = 20;
+const css = c => `rgb(${c.join()})`, pick = a => a[Math.floor(Math.random() * a.length)], num = n => n.toLocaleString('id-ID'), MAX = 20, DAB = .5;      // tuang = 1 tetes, olesan kuas = setengah
+const half = v => (Math.floor(v) || (v % 1 ? '' : 0)) + (v % 1 ? '½' : '');
 
 export function createGame({ $, el, mem, store, sound }) {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; const used = mem.get('gused', []).filter(i => i < samples().length); let goal = null, spin = 0, order = [], done = false, pouring = 0, round = 0, stirring = null, auto = 0, chain = Promise.resolve();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; const used = mem.get('gused', []).filter(i => i < samples().length); let goal = null, spin = 0, order = [], done = false, pouring = 0, round = 0, auto = 0, held = null, loaded = null, dragged = false, chain = Promise.resolve();
   // Tabungan poin. pend = poin yang belum tercatat di akun, jadi aman saat luring dan saat main sebelum masuk.
   const blank = () => ({ who: '', total: 0, best: 0, n: 0, pend: 0, pn: 0 }); let bank = { ...blank(), ...mem.get('game', {}) };
   const keep = () => { mem.set('game', bank); $('g-total').textContent = num(bank.total + bank.pend); $('g-best').textContent = bank.best + '%'; $('g-n').textContent = num(bank.n + bank.pn); };
@@ -22,36 +23,52 @@ export function createGame({ $, el, mem, store, sound }) {
     bank = { ...next, best: Math.max(next.best, bank.best), who, fresh: true, pend: bank.pend - add.p, pn: bank.pn - add.n }; keep();
   }).catch(() => {});      // gagal: poin tetap di pend dan dicoba lagi nanti
 
-  const count = () => { const n = POTS.map(() => 0); for (const i of order) n[i]++; return n; };
-  const pots = POTS.map(([name, c], i) => { const b = el('button', { className: 'pot', type: 'button' }, el('i'), el('b', { textContent: name }), el('em', { hidden: true })); b.style.setProperty('--c', css(c)); b.onclick = () => add(i, b); return b; }); $('g-pots').append(...pots);
+  const count = () => { const n = POTS.map(() => 0); for (const o of order) n[o.i] += o.q; return n; }, sum = () => order.reduce((a, o) => a + o.q, 0);
+  const pots = POTS.map(([name, c], i) => { const b = el('button', { className: 'pot', type: 'button' }, el('i'), el('b', { textContent: name }), el('em', { hidden: true })); b.style.setProperty('--c', css(c)); b.onclick = () => { if (!dragged) add(i, b); }; return b; }); $('g-pots').append(...pots);
   const brush = $('g-brush'), cv = $('g-mix'), bowl = createBowl(cv, { still: calm, onmix: () => draw() }), tint = c => brush.style.setProperty('--c', c ? css(c) : '#efe2c8');
   function draw() {
-    const n = count(), full = order.length >= MAX, idle = !goal || spin > 0, busy = done || idle || pouring > 0, ready = order.length > 0 && bowl.mixed >= 1, m = Math.floor(bowl.mixed * 100);
-    $('g-say').textContent = done || idle ? '' : !order.length ? 'Ketuk kaleng cat untuk menuangnya' : pouring ? 'Menuang…' : ready ? `Sudah rata, ${order.length} tetes${full ? '. Mangkuknya penuh' : ''}` : `Aduk dengan kuas: ${m}%`; $('g-bar').style.setProperty('--m', order.length ? bowl.mixed : 0);
-    pots.forEach((b, i) => { const e = b.querySelector('em'); e.hidden = !n[i]; e.textContent = n[i]; b.disabled = done || idle || full; b.setAttribute('aria-label', `Tuang ${POTS[i][0]}, sekarang ${n[i]} tetes`); });
+    const n = count(), full = sum() >= MAX, idle = !goal || spin > 0, busy = done || idle || pouring > 0, ready = order.length > 0 && bowl.mixed >= 1, m = Math.floor(bowl.mixed * 100);
+    $('g-say').textContent = done || idle ? '' : !order.length ? loaded !== null ? `Kuasmu membawa ${POTS[loaded][0].toLowerCase()}, oleskan ke mangkuk` : 'Ketuk kaleng untuk menuang, atau celupkan kuasnya' : pouring ? 'Menuang…' : loaded !== null ? `Kuasmu membawa ${POTS[loaded][0].toLowerCase()}, oleskan ke mangkuk` : ready ? `Sudah rata, ${half(sum())} tetes${full ? '. Mangkuknya penuh' : ''}` : `Aduk dengan kuas: ${m}%`; $('g-bar').style.setProperty('--m', order.length ? bowl.mixed : 0);
+    pots.forEach((b, i) => { const e = b.querySelector('em'); e.hidden = !n[i]; e.textContent = half(n[i]); b.disabled = done || idle || full; b.setAttribute('aria-label', `Tuang ${POTS[i][0]}, sekarang ${half(n[i])} tetes`); });
     $('g-undo').disabled = $('g-clear').disabled = busy || !order.length; $('g-go').disabled = busy || !ready; $('g-draw').hidden = !!goal; $('g-skip').disabled = done || idle; $('g-goal').classList.toggle('empty', !goal); $('g-goalsay').textContent = goal && !spin ? 'Tiru warna ini' : spin ? 'Mengocok warna…' : 'Klik untuk mulai'; $('g-stir').disabled = busy || !order.length || ready || auto > 0; cv.classList.toggle('ask', !busy && order.length > 0 && !ready);
   }
   function add(i, b) {      // kalengnya terangkat ke atas mangkuk, miring, lalu catnya mengalir
-    if (done || !goal || spin || order.length >= MAX) return; order.push(i); const n = order.length, now = count(), to = blend(now), kinds = now.filter(Boolean).length, mark = round, land = () => { if (mark === round) bowl.pour(POTS[i][1], to, n, kinds); };
+    if (done || !goal || spin || sum() + 1 > MAX) return; order.push({ i, q: 1 }); const n = sum(), now = count(), to = blend(now), kinds = now.filter(Boolean).length, mark = round, land = () => { if (mark === round) bowl.pour(POTS[i][1], to, n, kinds); };
     if (calm) { sound.hit('tuang'); land(); draw(); return; } pouring++; draw();
     const can = b.querySelector('i'), a = can.getBoundingClientRect(), m = cv.getBoundingClientRect(), o = $('g-board').getBoundingClientRect(), fly = el('span', { className: 'pot fly' }, el('i')), jet = el('span', { className: 'jet' }); fly.style.cssText = `--c:${css(POTS[i][1])};width:${b.offsetWidth}px;left:${b.getBoundingClientRect().left - o.left}px;top:${a.top - o.top}px`; jet.style.cssText = `background:${css(POTS[i][1])};left:${m.left + m.width / 2 - o.left - 5}px;top:${m.top - o.top + 6}px;height:${m.height / 2 - 6}px`; $('g-board').append(jet, fly); can.style.visibility = 'hidden';
     const x = m.left + m.width / 2 + a.width * .62 - (a.left + a.width / 2), y = m.top - a.height * .55 - a.top, up = `translate(${x}px,${y}px)`; setTimeout(land, 470); setTimeout(() => sound.hit('tuang'), 330);
     jet.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)', offset: .3 }, { clipPath: 'inset(0 0 0 0)', offset: .65 }, { clipPath: 'inset(100% 0 0 0)' }], { duration: 480, delay: 330, fill: 'both' });
     const end = () => { fly.remove(); jet.remove(); can.style.visibility = ''; pouring--; draw(); }; fly.animate([{ transform: 'none' }, { transform: up + ' rotate(0)', offset: .32, easing: 'ease-in' }, { transform: up + ' rotate(-105deg)', offset: .45 }, { transform: up + ' rotate(-105deg)', offset: .68 }, { transform: up + ' rotate(0)', offset: .78, easing: 'ease-in-out' }, { transform: 'none' }], { duration: 950, easing: 'ease-out' }).finished.then(end, end);
   }
-  /* mengaduk */
-  let last = 0;
-  const hold = (x, y, lean = 0) => { brush.style.left = x * 100 + '%'; brush.style.top = y * 100 + '%'; brush.style.setProperty('--r', 24 + lean + 'deg'); }, rest = () => { hold(.8, .34, 42); brush.classList.remove('wet'); };
+  /* kuas: dipegang di mana saja di meja, dicelupkan ke kaleng, dioleskan dan diaduk di mangkuk */
+  const board = $('g-board'), hold = (x, y, lean = 0) => { brush.style.left = x * 100 + '%'; brush.style.top = y * 100 + '%'; brush.style.setProperty('--r', 24 + lean + 'deg'); }, rest = () => { hold(.8, .34, 42); brush.classList.remove('wet', 'held'); };
+  const spot = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; }, within = p => Math.hypot(p[0] - .5, p[1] - .5) < .47;
   const dip = (x, y, from) => { if (from) bowl.stir(...from, x, y); hold(x, y, from ? Math.max(-22, Math.min(22, (x - from[0]) * 260)) : 0); brush.classList.add('wet'); if (order.length && bowl.inside(x, y)) tint(bowl.at(x, y)); };
-  const spot = e => { const b = cv.getBoundingClientRect(); let x = (e.clientX - b.left) / b.width - .5, y = (e.clientY - b.top) / b.height - .5; const d = Math.hypot(x, y); if (d > .46) { x *= .46 / d; y *= .46 / d; } return [x + .5, y + .5]; };
-  cv.onpointerdown = e => { if (e.button || done || auto) return; cv.setPointerCapture(e.pointerId); stirring = spot(e); dip(...stirring); if (order.length) sound.start('aduk'); last = e.timeStamp; };
-  cv.onpointermove = e => { if (!stirring || auto) { if (e.pointerType === 'mouse' && !auto && !done) hold(...spot(e)); return; } const from = stirring; for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = spot(q); dip(...p, stirring); stirring = p; } sound.move(Math.hypot(stirring[0] - from[0], stirring[1] - from[1]) * cv.clientWidth / Math.max(4, Math.min(60, e.timeStamp - last))); last = e.timeStamp; };
-  cv.onpointerup = cv.onpointercancel = e => { stirring = null; sound.stop(); brush.classList.remove('wet'); if (e.pointerType !== 'mouse') rest(); }; cv.onpointerleave = () => { if (!stirring && !auto) rest(); };
-  $('g-stir').onclick = () => {      // aduk otomatis, juga untuk pemakai papan ketik
+  function load(i) { if (loaded === i || sum() + DAB > MAX) return; loaded = i; tint(POTS[i][1]); sound.hit('isi'); if (!calm) pots[i].querySelector('i').animate([{ transform: 'none' }, { transform: 'translateY(4px) rotate(2deg)' }, { transform: 'none' }], 220); draw(); }
+  function dab(p) {      // cat di ujung kuas menempel di mangkuk
+    if (loaded === null || pouring) return; const i = loaded; loaded = null; order.push({ i, q: DAB }); const n = count(); bowl.pour(POTS[i][1], blend(n), sum(), n.filter(Boolean).length, p); draw();
+  }
+  function go(e) {      // satu gerakan kuas
+    const p = spot(e), over = within(p); if (over) { dab(p); if (!held.in && order.length) sound.start('aduk'); dip(...p, held.in ? held.p : null); }
+    else { if (held.in) sound.stop(); brush.classList.remove('wet'); hold(...p); const k = held.cans.findIndex(b => e.clientX > b.left - 4 && e.clientX < b.right + 4 && e.clientY > b.top - 20 && e.clientY < b.bottom); if (k !== held.k) { clearTimeout(held.wait); held.k = k; if (k >= 0) { if (loaded === null) load(k); else { const h = held; h.wait = setTimeout(() => { if (held === h) load(k); }, 220); } } } } if (over) { clearTimeout(held.wait); held.k = -1; } held.in = over; held.p = p;
+  }
+  function grab(e) { held = { id: e.pointerId, in: false, k: -1, wait: 0, p: null, t: e.timeStamp, cans: pots.map(b => b.querySelector('i').getBoundingClientRect()) }; board.setPointerCapture(e.pointerId); brush.classList.add('held'); go(e); }
+  let press = null;
+  board.addEventListener('pointerdown', e => {
+    dragged = false; if (e.button || held || done || auto || !goal || spin) return; const pot = e.target.closest('.pot'); if (pot) { press = pot.disabled ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, i: pots.indexOf(pot) }; return; }
+    if (e.target === cv || brush.contains(e.target)) { e.preventDefault(); grab(e); }
+  });
+  board.addEventListener('pointermove', e => {
+    if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9) { const i = press.i; press = null; dragged = true; loaded = null; load(i); grab(e); }      // menarik dari kaleng = kuasnya tercelup di situ
+    if (held?.id !== e.pointerId) { if (!held && !auto && !done && goal && e.pointerType === 'mouse') { if (e.target === cv) { brush.classList.add('held'); hold(...spot(e)); } else if (brush.classList.contains('held')) rest(); } return; }
+    const from = held.p, was = held.in; for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) go(q); if (was && held.in) sound.move(Math.hypot(held.p[0] - from[0], held.p[1] - from[1]) * cv.clientWidth / Math.max(4, Math.min(60, e.timeStamp - held.t))); held.t = e.timeStamp;
+  });
+  const drop = e => { if (press?.id === e.pointerId) press = null; if (held?.id !== e.pointerId) return; clearTimeout(held.wait); if (held.k >= 0 && e.type === 'pointerup') load(held.k); held = null; sound.stop(); rest(); }; for (const ev of ['pointerup', 'pointercancel']) board.addEventListener(ev, drop);
+  $('g-stir').onclick = () => { loaded = null;      // aduk otomatis, juga untuk pemakai papan ketik
     let a = 0, p = [.5, .28]; const mark = round, turn = () => { for (let k = 0; k < (calm ? 400 : 2) && bowl.mixed < 1; k++) { a += .16; const q = [.5 + Math.sin(a) * .22 * (1 + Math.sin(a * .37) * .5), .5 - Math.cos(a) * .22 * (1 + Math.sin(a * .37) * .5)]; dip(...q, p); p = q; } if (bowl.mixed < 1 && mark === round && order.length) auto = requestAnimationFrame(turn); else { auto = 0; sound.stop(); rest(); draw(); } sound.move(1); }; sound.start('aduk'); auto = requestAnimationFrame(turn); draw();
   };
   function next() {      // warna-warna berkelebat dulu, makin pelan, lalu berhenti di contoh yang baru
-    goal = pull(used, goal?.id ?? used.at(-1)); mem.set('gused', used); order = []; done = false; round++; bowl.set(null, 0); tint(null); rest(); $('g-res').hidden = true; $('g-play').hidden = false;
+    goal = pull(used, goal?.id ?? used.at(-1)); mem.set('gused', used); order = []; done = false; loaded = null; held = null; round++; bowl.set(null, 0); tint(null); rest(); $('g-res').hidden = true; $('g-play').hidden = false;
     const paper = $('g-goal'), show = c => paper.style.setProperty('--c', css(c)), stop = () => { spin = 0; show(goal.color); draw(); if (!calm) paper.animate([{ scale: 1 }, { scale: 1.09 }, { scale: 1 }], 300); }; clearTimeout(spin); if (calm) { stop(); return; }
     const all = samples(); let k = 0; const tick = () => { if (++k > 13) { stop(); return; } show(pick(all).color); spin = setTimeout(tick, 45 + k * k * .9); }; tick(); draw();
   }
@@ -69,7 +86,7 @@ export function createGame({ $, el, mem, store, sound }) {
     if (!calm) { const t0 = performance.now(), mark = goal, run = t => { if (goal !== mark) return; const k = Math.min(1, Math.max(0, t - t0) / 800); show(1 - (1 - k) ** 3); if (k < 1) requestAnimationFrame(run); }; requestAnimationFrame(run); }
     if (pct >= 78) { confetti(); sound.hit('menang'); } else sound.hit('pasang'); $('g-next').focus({ preventScroll: true });
   }
-  const redo = () => { round++; bowl.set(blend(count()), order.length); if (!order.length) tint(null); draw(); }; $('g-undo').onclick = () => { order.pop(); redo(); }; $('g-clear').onclick = () => { order = []; redo(); }; $('g-go').onclick = judge; $('g-next').onclick = next; $('g-skip').onclick = next;
+  const redo = () => { round++; loaded = null; bowl.set(blend(count()), sum()); if (!order.length) tint(null); draw(); }; $('g-undo').onclick = () => { order.pop(); redo(); }; $('g-clear').onclick = () => { order = []; redo(); }; $('g-go').onclick = judge; $('g-next').onclick = next; $('g-skip').onclick = next;
   $('g-draw').onclick = () => { next(); $('g-pots').firstChild.focus({ preventScroll: true }); };
-  bank.fresh = false; keep(); rest(); draw(); return { sync, stop() { stirring = null; sound.stop(); } };
+  bank.fresh = false; keep(); rest(); draw(); return { sync, stop() { held = null; sound.stop(); } };
 }

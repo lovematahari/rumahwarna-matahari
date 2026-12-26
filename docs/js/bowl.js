@@ -17,13 +17,13 @@ export function createBowl(cv, { still = false, onmix }) {
   const size = n => n ? Math.min(.94, .5 + n * .035) : 0, fill = v => { for (let i = 0; i < P.length; i++) P[i] = v[i % 3]; };
   const api = {
     get mixed() { return mixed; },
-    // tuang satu tetes: n = jumlah tetes sekarang, target = warna akhir kalau sudah rata, kinds = banyaknya jenis cat
-    pour(color, target, n, kinds) {
-      const v = color.map(LN); goal = target.map(LN); goR = size(n);
-      if (n === 1 || kinds === 1) { fill(v); mixed = 1; if (n === 1) r = .08; }
+    // tambah cat: n = jumlah tetes sekarang, target = warna akhir kalau sudah rata, kinds = banyaknya jenis cat, spot = letak olesan kuas (0..1), kosong kalau dituang
+    pour(color, target, n, kinds, spot) {
+      const v = color.map(LN), first = !goal; goal = target.map(LN); goR = size(n);
+      if (first || kinds === 1) { fill(v); mixed = 1; if (first) r = .08; }
       else {
-        const b = N / 2 * goR * Math.max(.3, Math.min(.62, 1.05 / Math.sqrt(n))), a = Math.random() * 6.28, q = (N / 2 * goR - b) * .75, x0 = N / 2 + Math.cos(a) * q, y0 = N / 2 + Math.sin(a) * q;
-        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const t = Math.atan2(y - y0, x - x0), d = Math.hypot(x - x0, y - y0) - b * (1 + Math.sin(t * 3 + a) * .1); if (d < 1) { const k = Math.min(1, 1 - d), i = (y * N + x) * 3; for (let j = 0; j < 3; j++) P[i + j] += (v[j] - P[i + j]) * k; } } mixed = Math.min(mixed, .3);
+        const b = N / 2 * goR * Math.max(.3, Math.min(.62, 1.05 / Math.sqrt(n))) * (spot ? .62 : 1), a = Math.random() * 6.28, q = (N / 2 * goR - b) * .75, x0 = spot ? spot[0] * N : N / 2 + Math.cos(a) * q, y0 = spot ? spot[1] * N : N / 2 + Math.sin(a) * q;
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const t = Math.atan2(y - y0, x - x0), d = Math.hypot(x - x0, y - y0) - b * (1 + Math.sin(t * 3 + a) * .1); if (d < 1) { const k = Math.min(1, 1 - d), i = (y * N + x) * 3; for (let j = 0; j < 3; j++) P[i + j] += (v[j] - P[i + j]) * k; } } mixed = Math.min(mixed, spot ? .5 : .3);
       } onmix(mixed); wake();
     },
     // isi ulang rata, dipakai setelah mengambil tetes atau mengosongkan
