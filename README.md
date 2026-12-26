@@ -65,4 +65,6 @@ HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cad
 
 **Bentuk bisa dipindah lagi.** Dengan alat Pena garis (bentuk apa pun selain Bebas) atau Geser, ketuk bentuk yang sudah terpasang. Berlaku selama gambar belum ditutup; bentuk yang sebagian dihapus menjadi garis biasa, dan warna tidak ikut pindah.
 
+**Suara** (`docs/js/sound.js`) dibuat dengan Web Audio, tanpa file: latar (musik lembut, hujan, api unggun) dan suara tiap alat. Awalnya mati; pilihan pengguna diingat. Hanya bunyi saat gambar terbuka dan berhenti saat pindah tab.
+
 **Kertas melebar sendiri.** Garis, bentuk, atau teks yang lewat tepi membuat kertas bertambah, paling besar 4096 per sisi dan 7,5 juta piksel (`PAD`, `SIDE`, `AREA` di `docs/js/engine.js`; batas sisi juga ada di `supabase.sql`).
