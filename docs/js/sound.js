@@ -1,5 +1,6 @@
 // Suara dibuat langsung oleh peramban (Web Audio), tanpa file: latar cozy yang terus bunyi, dan suara alat saat mewarnai.
-export const AMBIENT = [['musik', 'Musik lembut'], ['hujan', 'Hujan'], ['api', 'Api unggun']];
+export const SONGS = [['musik', 'Musik lembut'], ['lofi', 'Lo-fi santai'], ['bossa', 'Bossa kafe'], ['ceria', 'Ceria'], ['synth', 'Synth malam'], ['kotak', 'Kotak musik']];
+export const NATURE = [['hujan', 'Hujan'], ['api', 'Api unggun']];
 
 // Derau berulang tanpa bunyi klik: ujungnya dilebur ke awalnya
 function loopBuffer(c, sec, fill, channels = 2) {
@@ -57,6 +58,76 @@ export function music(c, out) {
   return { fill, stop: stopRain, skip: () => { if (at < c.currentTime) at = c.currentTime + .1; } };
 }
 
+// Lagu berirama. Nada akor dan bas dalam nomor MIDI; satu langkah = 1/16 (bar = 16 langkah, waltz 12).
+// Melodinya disusun seperti lagu: frasa A A B A, diganti setiap 8 bar, dan nada di ketukan kuat selalu nada akornya.
+const STYLE = {
+  lofi: { bpm: 78, swing: .16, bar: 16, vol: .56, scale: [60, 62, 64, 67, 69, 72, 74, 76], chords: [[38, 53, 57, 60, 64], [43, 53, 57, 59, 64], [36, 52, 55, 59, 62], [45, 55, 59, 60, 64]], rhythm: [[0, 6, 10], [2, 6, 8, 14], [0, 3, 6, 12], [4, 7, 10]],
+    play(k, s, t, ch, x) {
+      if (s === 0 || s === 10) ch.slice(1).forEach((m, i) => k.keys(m, t + i * .012, s ? .05 : .075, s ? .5 : 1.1)); if (s === 0 || s === 7 || s === 10) k.bass(ch[0], t, s === 7 ? .16 : .24, .32);
+      if (x.drums) { if (s === 0 || s === 7 || s === 10) k.kick(t, .5); if (s === 4 || s === 12) k.snare(t + .012, .2); if (s % 2 === 0) k.hat(t, s % 4 ? .075 : .045); if (s === 15 && x.last) k.snare(t, .08); }
+    }, lead: (k, m, t) => k.keys(m, t, .11, .45) },
+  bossa: { bpm: 66, swing: 0, bar: 16, vol: .7, scale: [62, 64, 65, 67, 69, 71, 72, 74, 76], chords: [[36, 52, 55, 59, 64], [45, 55, 61, 64, 67], [38, 53, 57, 60, 65], [43, 53, 59, 62, 64]], rhythm: [[0, 3, 6, 10], [2, 4, 8, 11], [0, 6, 8], [3, 6, 10, 12, 14]],
+    play(k, s, t, ch, x) {
+      if ([0, 3, 6, 10, 12].includes(s)) ch.slice(1).forEach((m, i) => k.string(m, t + i * .006, .15, 1)); if (s === 0 || s === 8) k.bass(ch[0], t, .24, .4); if (s === 6 || s === 14) k.bass(ch[0] + 7, t, .17, .16);
+      if (x.drums) { k.hat(t, s % 4 === 0 ? .04 : .02, .035); if ([0, 3, 6, 10, 13].includes(s)) k.rim(t, .11); if (s === 0 || s === 8) k.kick(t, .22); }
+    }, lead: (k, m, t) => k.keys(m, t, .12, .5) },
+  ceria: { bpm: 104, swing: .06, bar: 16, vol: .7, scale: [67, 69, 72, 74, 76, 79, 81], chords: [[36, 60, 64, 67, 72], [43, 62, 67, 71, 74], [45, 60, 64, 69, 72], [41, 60, 65, 69, 72]], rhythm: [[0, 4, 6, 8], [0, 2, 4, 8, 12], [4, 6, 8, 12, 14], [0, 6, 8, 14]],
+    play(k, s, t, ch, x) {
+      const up = [6, 10, 14].includes(s); if ([0, 4, 8, 12].includes(s) || up) (up ? ch.slice(2).reverse() : ch.slice(1)).forEach((m, i) => k.string(m, t + i * .011, up ? .09 : .13, .5)); if (s === 0 || s === 8) k.bass(ch[0] + (s ? 7 : 0), t, .24, .2);
+      if (x.drums) { if (s === 0 || s === 8 || s === 6) k.kick(t, s === 6 ? .22 : .42); if (s === 4 || s === 12) k.clap(t, .16); if (s % 2 === 0) k.hat(t, s % 4 ? .06 : .03, .03); }
+    }, lead: (k, m, t) => k.bell(m, t, .1, .3) },
+  synth: { bpm: 94, swing: 0, bar: 16, vol: .75, scale: [64, 67, 69, 72, 74, 76, 79], chords: [[33, 57, 60, 64, 69], [41, 53, 57, 60, 65], [36, 55, 60, 64, 67], [43, 55, 59, 62, 67]], rhythm: [[0, 6, 12], [0, 4, 10], [2, 8, 14], [0, 8]],
+    play(k, s, t, ch, x) {
+      if (s === 0) ch.slice(1).forEach(m => k.pad(m, t, .03, x.len * 16)); if (s % 2 === 0) k.saw(ch[0], t, .13, .14); k.pluck(ch[1 + [0, 1, 2, 3, 2, 1, 3, 2][s % 8]] + 12, t, s % 4 ? .035 : .055);
+      if (x.drums) { if (s % 4 === 0) k.kick(t, .42); if (s === 4 || s === 12) k.clap(t, .12); if (s % 4 === 2) k.hat(t, .06, .05); }
+    }, lead: (k, m, t) => { k.keys(m, t, .09, .8); k.keys(m, t + .48, .035, .6); } },
+  kotak: { bpm: 92, swing: 0, bar: 12, vol: .9, scale: [72, 74, 76, 79, 81, 84, 86], chords: [[48, 60, 64, 67, 72], [45, 60, 64, 69, 72], [41, 60, 65, 69, 72], [43, 59, 62, 67, 74]], rhythm: [[0, 4, 8], [0, 6, 8, 10], [0, 8], [0, 4, 6, 8]],
+    play(k, s, t, ch) { if (s === 0) k.bell(ch[0] + 12, t, .13, .9); if (s === 4 || s === 8) { k.bell(ch[2], t, .06, .5); k.bell(ch[3], t + .01, .06, .5); } if (s === 10) k.bell(ch[4], t, .03, .4); }, lead: (k, m, t) => k.bell(m, t, .15, .9) },
+};
+function band(c, out) {      // alat musiknya
+  const warm = filter(c, 'lowpass', 3400), n = c.sampleRate, white = c.createBuffer(1, n, n), w = white.getChannelData(0), strings = new Map(); for (let i = 0; i < n; i++) w[i] = Math.random() * 2 - 1;
+  const ir = c.createBuffer(2, n * 1.6, n); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let v = 0; for (let i = 0; i < d.length; i++) { v += (Math.random() * 2 - 1 - v) * .4; d[i] = v * (1 - i / d.length) ** 3.5; } }
+  const room = c.createConvolver(); room.buffer = ir; warm.connect(out); chain(warm, room, gain(c, .28), out);
+  const env = (t, v, a, d) => { const g = gain(c, 0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.setTargetAtTime(0, t + a, d); return g; };
+  const osc = (type, f, t, v, a, d, to = warm) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; chain(o, env(t, v, a, d), to); o.start(t); o.stop(t + a + d * 6); return o; };
+  const hiss = (t, v, d, type, f, q) => { const s = c.createBufferSource(); s.buffer = white; chain(s, filter(c, type, f, q), env(t, v, .001, d), out); s.start(t, Math.random() * .5); s.stop(t + d * 6); };
+  const string = m => {      // petikan senar (Karplus-Strong), dihitung sekali untuk tiap nada
+    if (strings.has(m)) return strings.get(m); const p = n / HZ(m), L = Math.floor(p - .5), b = c.createBuffer(1, Math.floor(n * 1.4), n), d = b.getChannelData(0); let v = 0;
+    for (let i = 0; i < L; i++) { v += (Math.random() * 2 - 1 - v) * .45; d[i] = v; } const mean = d.subarray(0, L).reduce((q, u) => q + u, 0) / L; for (let i = 0; i < L; i++) d[i] -= mean; for (let i = L; i < d.length; i++) d[i] = (d[i - L] + (i > L ? d[i - L - 1] : 0)) * .4975;
+    let top = 0; for (const q of d) top = Math.max(top, Math.abs(q)); for (let i = 0; i < d.length; i++) d[i] = d[i] / top * Math.min(1, (d.length - i) / 4000); b.tune = p / (L + .5); strings.set(m, b); return b;
+  };
+  return {
+    keys(m, t, v, d) { osc('sine', HZ(m), t, v, .006, d); osc('sine', HZ(m) * 2.001, t, v * .22, .003, d * .35); osc('sine', HZ(m) * 1.003, t, v * .35, .01, d * .8); },
+    bell(m, t, v, d) { osc('sine', HZ(m), t, v, .002, d * .5); osc('sine', HZ(m) * 3.01, t, v * .16, .001, d * .14); osc('sine', HZ(m) * 5.42, t, v * .06, .001, d * .05); },
+    bass(m, t, v, d) { osc('sine', HZ(m), t, v, .01, d); osc('triangle', HZ(m), t, v * .4, .01, d * .6); },
+    saw(m, t, v, d) { const f = filter(c, 'lowpass', 420, 2); f.connect(warm); osc('sawtooth', HZ(m), t, v, .006, d, f); },
+    pluck(m, t, v) { osc('triangle', HZ(m), t, v, .004, .11); osc('square', HZ(m), t, v * .18, .004, .05); },
+    pad(m, t, v, len) { const f = filter(c, 'lowpass', 1100), g = gain(c, 0); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .5); g.gain.setTargetAtTime(0, t + len * .85, .35); chain(f, g, warm); for (const x of [.996, 1.004]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = HZ(m) * x; o.connect(f); o.start(t); o.stop(t + len + 2); } },
+    string(m, t, v, d) { const b = string(m), s = c.createBufferSource(), g = gain(c, v); s.buffer = b; s.playbackRate.value = 1 / b.tune; g.gain.setTargetAtTime(0, t + d * .3, d * .3); chain(s, g, warm); s.start(t); s.stop(t + 1.5); },
+    kick(t, v) { const o = osc('sine', 120, t, v, .002, .09, out); o.frequency.setValueAtTime(125, t); o.frequency.exponentialRampToValueAtTime(46, t + .11); },
+    snare(t, v) { hiss(t, v, .055, 'bandpass', 1900, .6); osc('triangle', 190, t, v * .6, .001, .04, out); },
+    clap(t, v) { for (const [d, k] of [[0, .6], [.011, .7], [.024, 1]]) hiss(t + d, v * k, d === .024 ? .06 : .008, 'bandpass', 1500, .9); },
+    hat(t, v, d = .022) { hiss(t, v, d, 'highpass', 7200, .5); }, rim(t, v) { osc('triangle', 1650, t, v, .001, .012, out); osc('sine', 820, t, v * .7, .001, .016, out); },
+  };
+}
+export function song(c, out, name) {
+  const S = STYLE[name], mix = gain(c, S.vol), k = band(c, mix), len = 60 / S.bpm / 4; mix.connect(out); const stopNoise = name === 'lofi' ? noise(c, out, 'hujan', .14) : () => {};
+  const pick = a => a[Math.floor(Math.random() * a.length)], phrase = () => { let n = Math.floor(rnd(1, S.scale.length - 1)); return pick(S.rhythm).map(s => { n = Math.max(0, Math.min(S.scale.length - 1, n + pick([-2, -1, -1, 0, 1, 1, 2]))); return [s, n]; }); };
+  let at = c.currentTime + .1, step = 0, A, B;
+  const near = (m, ch) => { let best = m, d = 99; for (const q of ch.slice(1)) for (let v = q % 12 + 48; v < 96; v += 12) if (Math.abs(v - m) < d) { d = Math.abs(v - m); best = v; } return best; };
+  return {
+    fill(until) {
+      while (at < until) {
+        const bar = Math.floor(step / S.bar), s = step % S.bar, b8 = bar % 8; if (b8 === 0 && s === 0) { A = phrase(); B = phrase(); }
+        const ch = S.chords[bar % 4], t = at + (s % 2 ? S.swing * len * 2 : 0), rest = bar % 16 > 13;      // dua bar terakhir tanpa drum dan melodi, supaya lagunya bernapas
+        S.play(k, s, t, ch, { drums: bar > 1 && !rest, last: b8 === 7, len });
+        if (bar > 1 && !rest) for (const [q, n] of [A, A, B, A][bar % 4]) if (q === s) S.lead(k, s % 4 ? S.scale[n] : near(S.scale[n], ch), t + rnd(0, .008));
+        at += len; step++;
+      }
+    }, stop: stopNoise, skip() { if (at < c.currentTime) at = c.currentTime + .1; },
+  };
+}
+
 // Suara alat: [jenis derau, frekuensi, ketajaman, keras, terus bunyi walau diam]
 const TOOL = {
   pensil: ['gores', 3100, .8, .5], alkohol: ['halus', 1500, 1.1, .85], akrilik: ['halus', 1050, 1.2, .95], cat: ['halus', 620, .7, .8], airbrush: ['gores', 5200, .5, .2, 1],
@@ -91,7 +162,7 @@ export function createSound(set) {
   function endBg() { if (!bg) return; const b = bg; bg = null; clearInterval(timer); b.out.gain.setTargetAtTime(0, c.currentTime, .25); setTimeout(() => { b.stop(); b.out.disconnect(); }, 1500); }
   function startBg() {
     const out = gain(c, 0); out.connect(master); out.gain.setTargetAtTime(1, c.currentTime, .8);
-    if (set.kind === 'musik') { const m = music(c, out), run = () => { m.skip(); m.fill(c.currentTime + 3); }; run(); timer = setInterval(run, 500); bg = { kind: set.kind, out, stop: m.stop }; }
+    if (set.kind === 'musik' || STYLE[set.kind]) { const m = STYLE[set.kind] ? song(c, out, set.kind) : music(c, out), run = () => { m.skip(); m.fill(c.currentTime + 3); }; run(); timer = setInterval(run, 500); bg = { kind: set.kind, out, stop: m.stop }; }
     else bg = { kind: set.kind, out, stop: noise(c, out, set.kind, set.kind === 'api' ? .9 : 1.5) };
   }
   function sync() {

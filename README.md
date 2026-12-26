@@ -65,7 +65,7 @@ HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cad
 
 **Bentuk bisa dipindah lagi.** Dengan alat Pena garis (bentuk apa pun selain Bebas) atau Geser, ketuk bentuk yang sudah terpasang. Berlaku selama gambar belum ditutup; bentuk yang sebagian dihapus menjadi garis biasa, dan warna tidak ikut pindah.
 
-**Suara** (`docs/js/sound.js`) dibuat dengan Web Audio, tanpa file: latar (musik lembut, hujan, api unggun) dan suara tiap alat. Awalnya mati; pilihan pengguna diingat. Hanya bunyi saat gambar terbuka dan berhenti saat pindah tab.
+**Suara** (`docs/js/sound.js`) dibuat dengan Web Audio, tanpa file: latar (enam lagu yang disusun kode, lihat `STYLE`; hujan; api unggun) dan suara tiap alat. Awalnya mati; pilihan pengguna diingat. Hanya bunyi saat gambar terbuka dan berhenti saat pindah tab.
 
 **Rumah 3D di beranda** (`docs/js/house3d.js`) memakai Three.js 0.170 yang ikut disimpan di `docs/js/vendor` (lisensi MIT). Kalau perangkat tidak mendukung WebGL, gambar rumah biasa yang tampil. Berhenti digambar saat tidak terlihat.
 

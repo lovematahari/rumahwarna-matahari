@@ -3,7 +3,7 @@ import { OHUHU } from './ohuhu.js';
 import { TEMPLATES, templateURL } from './templates.js';
 import { store } from './store.js';
 import { drawPen } from './pens.js';
-import { createSound, AMBIENT } from './sound.js';
+import { createSound, SONGS, NATURE } from './sound.js';
 import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles, bounds, moveShape, pickShape } from './shapes.js';
 
 const $ = id => document.getElementById(id);
@@ -32,7 +32,7 @@ const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k
 
 /* ---------- suara ---------- */
 const sound = createSound({ bg: false, kind: 'musik', fx: false, vol: 60, ...mem.get('sound', {}) });
-$('s-kind').append(...AMBIENT.map(([v, t]) => { const r = el('input', { type: 'radio', name: 'skind', value: v }); r.onchange = () => { sound.set.kind = v; sound.set.bg = true; soundUI(); }; return el('label', {}, r, el('span', { textContent: t })); }));
+$('s-kind').append(...[['Musik', SONGS], ['Suara alam', NATURE]].flatMap(([name, list]) => [el('h3', { textContent: name }), el('div', { className: 'seg' }, ...list.map(([v, t]) => { const r = el('input', { type: 'radio', name: 'skind', value: v }); r.onchange = () => { sound.set.kind = v; sound.set.bg = true; soundUI(); }; return el('label', {}, r, el('span', { textContent: t })); }))]));
 function soundUI() {
   const s = sound.set, on = s.bg || s.fx; $('s-bg').checked = s.bg; $('s-fx').checked = s.fx; $('s-vol').value = s.vol; $('s-out').textContent = s.vol + '%'; for (const r of document.querySelectorAll('[name=skind]')) r.checked = r.value === s.kind;
   $('sound').innerHTML = icon(on ? 'suara' : 'senyap'); $('sound').setAttribute('aria-label', on ? 'Suara menyala' : 'Suara mati'); $('sound').title = 'Suara'; mem.set('sound', s); sound.sync();
