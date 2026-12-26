@@ -1,46 +1,19 @@
 // Rumah 3D di beranda: mulai sebagai sketsa putih bergaris tinta, lalu tiap bagian bisa diketuk untuk diwarnai.
-import * as T from './vendor/three.module.min.js';
+import { T, INK, PAPER, box, ball, tube, cone, slab, hull, merge } from './shapes3d.js';
+import { createToys } from './toys3d.js';
+import { createPaint } from './paint.js';
 
-const INK = 0x2a2233, PAPER = 0xffffff, HULL = .02;
+const HULL = .02;
+// Tema rumah, dipilih acak tiap kunjungan: atap, dinding samping, dapur, ruang keluarga, kamar, kamar mandi, loteng
+const THEMES = [['#e2574f', '#f79ab8', '#fff0a8', '#d9d2ff', '#ffd3e4', '#c2efe4', '#ffe2b0'], ['#7a6ff0', '#ffc46b', '#ffd9e6', '#c9f0e2', '#fff0a8', '#cfe6ff', '#ffe0ef'], ['#2fa89a', '#ffb199', '#fff3c4', '#ffd6e4', '#d5e8ff', '#e3d8ff', '#d9f5e4'], ['#ff8a3c', '#8fd0f5', '#ffe6f0', '#fff0a8', '#d6f3d0', '#ffd9c2', '#e6dcff']];
 const COLORS = ['#ee5a52', '#ff9f5a', '#ffd23f', '#6abf69', '#7fd1c0', '#7cc6e8', '#5b8def', '#b79ce6', '#f27ba5', '#ffc9dc', '#ffe9b8', '#c98a52'];
 
-/* ---------- bentuk dasar ---------- */
-function box(w, h, d, r = .06) {      // kotak bersudut bulat
-  r = Math.min(r, w / 2, h / 2, d / 2); const g = new T.BoxGeometry(2, 2, 2, 6, 6, 6), p = g.attributes.position, n = g.attributes.normal, H = [w / 2, h / 2, d / 2], v = new T.Vector3(), q = new T.Vector3();
-  const map = (t, m) => { const a = Math.abs(t), s = Math.sign(t); return a < .2 ? 0 : s * (a < .5 ? m - r : a < .9 ? m - r * .42 : m); };
-  for (let i = 0; i < p.count; i++) {
-    v.set(map(p.getX(i), H[0]), map(p.getY(i), H[1]), map(p.getZ(i), H[2])); q.set(T.MathUtils.clamp(v.x, r - H[0], H[0] - r), T.MathUtils.clamp(v.y, r - H[1], H[1] - r), T.MathUtils.clamp(v.z, r - H[2], H[2] - r));
-    v.sub(q).normalize(); n.setXYZ(i, v.x, v.y, v.z); p.setXYZ(i, q.x + v.x * r, q.y + v.y * r, q.z + v.z * r);
-  }
-  return g;
-}
-const ball = (r, sy = 1) => new T.SphereGeometry(r, r < .15 ? 14 : r < .4 ? 20 : 28, r < .15 ? 10 : r < .4 ? 14 : 20).scale(1, sy, 1);
-const tube = (a, b, h, seg = 28) => new T.CylinderGeometry(a, b, h, seg);
-const cone = (r, h, seg = 20) => new T.ConeGeometry(r, h, seg);
-const slab = (pts, d) => { const s = new T.Shape(pts.map(p => new T.Vector2(...p))); return new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); };
-function hull(g, k) {      // garis tepi: salinan yang sedikit lebih gemuk, dilihat dari sisi dalam
-  const p = g.attributes.position, n = (g.index ? g.toNonIndexed() : g).attributes, sum = new Map(), key = (a, i) => [a.getX(i), a.getY(i), a.getZ(i)].map(v => Math.round(v * 500)).join(), q = n.position, a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
-  for (let i = 0; i < q.count; i += 3) {
-    a.fromBufferAttribute(q, i); b.fromBufferAttribute(q, i + 1); c.fromBufferAttribute(q, i + 2); b.sub(a); c.sub(a); b.cross(c); if (b.lengthSq() < 1e-14) continue; b.normalize();
-    for (let j = 0; j < 3; j++) { const l = key(q, i + j), s = sum.get(l) || sum.set(l, []).get(l); if (!s.some(m => m.dot(b) > .98)) s.push(b.clone()); }
-  }
-  const o = g.clone(), op = o.attributes.position;
-  for (let i = 0; i < p.count; i++) { const s = sum.get(key(p, i)); if (!s) continue; a.set(0, 0, 0); for (const m of s) a.add(m); a.normalize(); const f = 1 / Math.max(.55, Math.min(...s.map(m => m.dot(a)))); op.setXYZ(i, p.getX(i) + a.x * k * f, p.getY(i) + a.y * k * f, p.getZ(i) + a.z * k * f); }
-  return o;
-}
-
-// Gabungkan banyak bentuk jadi satu supaya ringan digambar di HP
-function merge(list) {
-  const flat = list.map(g => g.index ? g.toNonIndexed() : g), n = flat.reduce((a, g) => a + g.attributes.position.count, 0), o = new T.BufferGeometry();
-  for (const k of ['position', 'normal']) { const a = new Float32Array(n * 3); let i = 0; for (const g of flat) { a.set(g.attributes[k].array, i); i += g.attributes[k].array.length; } o.setAttribute(k, new T.BufferAttribute(a, 3)); }
-  return o;
-}
-
-export function createHouse(canvas, { still = false, night = false, adapt = true } = {}) {
-  const gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
+// spot: elemen halaman tempat rumah berdiri. Kanvas menutupi layar dan ikut gulir, jadi 3D-nya menyatu dengan seluruh halaman.
+export function createStage(canvas, paper, { spot, still = false, adapt = true } = {}) {
+  const gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false; gl.autoClear = false;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(27, 1, 1, 80), world = new T.Group(); scene.add(world);
-  const ink = new T.MeshBasicMaterial({ color: INK, side: T.BackSide }), solid = new T.MeshBasicMaterial({ color: INK });
+  const ink = new T.MeshBasicMaterial({ color: INK, side: T.BackSide }), solid = new T.MeshBasicMaterial({ color: INK }), theme = THEMES[Math.floor(Math.random() * THEMES.length)];
   const parts = [], hits = [], floaters = [], edges = [];
 
   // satu bagian = beberapa bentuk yang diwarnai bersama
@@ -63,12 +36,12 @@ export function createHouse(canvas, { still = false, night = false, adapt = true
   part('#e0b483', [[box(X * 2 + .3, .22, D + .3, .05), 0, .11, ZM]]);
   part('#e8a968', [[box(X * 2 + .1, .13, D, .03), 0, F2 - .06, ZM], [box(X * 2 + .1, .13, D, .03), 0, F3 - .06, ZM]]);
   const wall = (c, x, y) => part(c, [[box(X - .02, 1.78, .1, .02), x, y + .89, back]], { line: .012 });
-  wall('#fff0a8', -X / 2, F1); wall('#d9d2ff', X / 2, F1); wall('#ffd3e4', -X / 2, F2); wall('#c2efe4', X / 2, F2);
-  part('#ffe2b0', [[slab([[-X, 0], [X, 0], [0, 1.95]], .1), 0, F3, Z0 + .01]], { line: .012 });
-  part('#f79ab8', [[box(.13, 3.72, D, .03), -X, F1 + 1.84, ZM], [box(.13, 3.72, D, .03), X, F1 + 1.84, ZM]]);
-  part('#f7b3c8', [[box(.1, 1.76, D - .12, .03), 0, F1 + .88, ZM], [box(.1, 1.76, D - .12, .03), 0, F2 + .88, ZM]]);
+  wall(theme[2], -X / 2, F1); wall(theme[3], X / 2, F1); wall(theme[4], -X / 2, F2); wall(theme[5], X / 2, F2);
+  part(theme[6], [[slab([[-X, 0], [X, 0], [0, 1.95]], .1), 0, F3, Z0 + .01]], { line: .012 });
+  part(theme[1], [[box(.13, 3.72, D, .03), -X, F1 + 1.84, ZM], [box(.13, 3.72, D, .03), X, F1 + 1.84, ZM]]);
+  part(theme[1], [[box(.1, 1.76, D - .12, .03), 0, F1 + .88, ZM], [box(.1, 1.76, D - .12, .03), 0, F2 + .88, ZM]]);
   const slope = Math.atan2(2.05, X + .1), len = Math.hypot(2.05, X + .1) + .55, roof = s => [box(len, .2, D + .5, .06), s * (X + .42) / 2 , F3 + .98 - .12, ZM + .05, 0, 0, -s * slope];
-  part('#e2574f', [roof(-1), roof(1)], { line: .026 });
+  part(theme[0], [roof(-1), roof(1)], { line: .026 });
   part('#d98b6a', [[box(.5, .95, .5, .04), 1.6, F3 + 1.6, -.75], [box(.64, .18, .64, .04), 1.6, F3 + 2.1, -.75]]);
   const win = (x, y, s = 1) => { part('#a9dcf7', [[box(.72 * s, .74 * s, .05, .02), x, y, back + .07]], { line: 0 }); part('#ffffff', [[box(.84 * s, .08, .1, .02), x, y + .39 * s, back + .09], [box(.84 * s, .08, .12, .02), x, y - .39 * s, back + .09], [box(.08, .8 * s, .1, .02), x - .39 * s, y, back + .09], [box(.08, .8 * s, .1, .02), x + .39 * s, y, back + .09], [box(.05, .74 * s, .08, .01), x, y, back + .09], [box(.74 * s, .05, .08, .01), x, y, back + .09]], { line: .01 }); };
   win(-.75, F2 + 1.15); win(1.95, F2 + 1.2, .85); win(1.3, F1 + 1.22); win(0, F3 + 1.05, .8);
@@ -122,7 +95,7 @@ export function createHouse(canvas, { still = false, night = false, adapt = true
   /* ---------- langit ---------- */
   const float = (g, amp, spd, spin = 0) => { floaters.push({ g, y: g.position.y, amp, spd, spin, p: Math.random() * 6 }); return g; };
   const sun = float(at(-3.9, 5.3, -1.2, .2), .09, .7), rays = new T.Group(); sun.add(rays);
-  const glow = [part('#ffd23f', [[ball(.62)]], { parent: sun, line: .026 }), part('#ffb02e', [...Array(10)].map((_, i) => { const a = i * Math.PI / 5; return [cone(.11, .3, 12), Math.cos(a) * .95, Math.sin(a) * .95, 0, 0, 0, a - Math.PI / 2]; }), { parent: rays, line: .016 })]; floaters.at(-1).rays = rays;
+  part('#ffd23f', [[ball(.62)]], { parent: sun, line: .026 }); part('#ffb02e', [...Array(10)].map((_, i) => { const a = i * Math.PI / 5; return [cone(.11, .3, 12), Math.cos(a) * .95, Math.sin(a) * .95, 0, 0, 0, a - Math.PI / 2]; }), { parent: rays, line: .016 }); floaters.at(-1).rays = rays;
   dot(ball(.05), -.19, .1, .6, sun); dot(ball(.05), .19, .1, .6, sun); { const m = dot(new T.TorusGeometry(.17, .024, 8, 20, Math.PI), 0, -.03, .6, sun); m.rotation.z = Math.PI; }
   const cloud = (x, y, z, s) => part('#ffffff', [[ball(.42), 0, 0, 0], [ball(.32), -.42, -.08, 0], [ball(.34), .43, -.06, 0], [ball(.26), .18, .22, .05]], { parent: float(at(x, y, z, 0, s), .12, .5), line: .026 }); cloud(3.7, 5.4, -1, 1.05); cloud(-2.3, 6.7, -2, .8);
   const pencil = (c, x, y, z, rx, rz, s) => { const g = float(at(x, y, z, 0, s), .14, .8); g.rotation.set(rx, .3, rz); part(c, [[tube(.17, .17, 1.7, 6), 0, .2, 0]], { parent: g, line: .024 }); part('#ffe0b5', [[cone(.17, .36, 6), 0, -.83, 0, Math.PI]], { parent: g, line: .02 }); part(c, [[cone(.07, .15, 6), 0, -.96, .0, Math.PI]], { parent: g, line: .014 }); part('#f7a8c4', [[tube(.17, .17, .2, 20), 0, 1.15, 0]], { parent: g, line: .02 }); };
@@ -132,14 +105,12 @@ export function createHouse(canvas, { still = false, night = false, adapt = true
 
   /* ---------- cahaya ---------- */
   const sky = new T.HemisphereLight(0xffffff, 0xfff0e2, 2.55), key = new T.DirectionalLight(0xfff4e0, 1.25); key.position.set(-6, 11, 10); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.normalBias = .03; Object.assign(key.shadow.camera, { left: -7, right: 7, top: 8, bottom: -6, near: 2, far: 32 }); scene.add(sky, key);
-  const lamps = [[-1.3, F1 + 1.35, .5], [1.6, F1 + 1.35, .5], [-1.3, F2 + 1.35, .5], [1.4, F2 + 1.35, .5]].map(p => { const l = new T.PointLight(0xffc37a, 0, 4.5, 1.6); l.position.set(...p); scene.add(l); return l; });
-  function setNight(on) { sky.intensity = on ? 1.1 : 2.55; sky.color.set(on ? 0xa9bcff : 0xffffff); key.intensity = on ? .75 : 1.25; key.color.set(on ? 0xc4d0ff : 0xfff4e0); for (const l of lamps) l.intensity = on ? 5 : 0; for (const p of glow) p.mat.emissive.set(on ? 0x8a5a10 : 0); dirty = true; }
 
   /* ---------- mewarnai ---------- */
-  let dirty = true, shadow = true, raf = 0, last = 0, time = 0, visible = true, yaw = still ? -.3 : -.75, pitch = .13, goYaw = -.3, goPitch = .13, w = 0, hgt = 0, drag = null, mouse = [0, 0];
-  const queue = []; let slow = 0, seen = 0;
+  let dirty = true, shadow = true, raf = 0, last = 0, time = 0, visible = true, yaw = still ? -.3 : -1.1, pitch = .13, goYaw = -.3, goPitch = .13, w = 0, hgt = 0, drag = null, mouse = [0, 0], at0 = null, seenHouse = false;
+  const queue = []; let slow = 0, seen = 0, row = 0;
   // Perangkat lambat: kecilkan resolusi, langsung warnai semua, lalu hanya digambar ulang saat disentuh
-  function calm() { still = true; for (const q of queue.splice(0)) paint(q.p, q.color || q.p.color, true); mouse = [0, 0]; resize(); }
+  function calm() { still = true; for (const q of queue.splice(0)) paint(q.p, q.color || q.p.color, true); mouse = [0, 0]; resize(); api.oncalm(); }
   function paint(p, color, quick) { p.on = true; p.from.copy(p.mat.color); p.to = new T.Color(color); p.t = quick ? 1 : 0; if (quick) p.mat.color.copy(p.to); dirty = true; wake(); }
   function tap(p) { queue.splice(0, queue.length, ...queue.filter(q => q.p !== p)); if (!p.on) paint(p, p.color); else { const now = p.to || p.color; let c; do c = COLORS[Math.floor(Math.random() * COLORS.length)]; while (new T.Color(c).equals(now)); paint(p, c); } }
   const wave = (list, gap, color) => list.map((p, i) => ({ p, at: time + .35 + i * gap, color: color?.(p) }));
@@ -148,38 +119,54 @@ export function createHouse(canvas, { still = false, night = false, adapt = true
   function shuffle() { queue.length = 0; const f = p => p.on || p.color.getHex() !== PAPER ? COLORS[Math.floor(Math.random() * COLORS.length)] : '#ffffff'; if (still) for (const p of parts) paint(p, f(p), true); else queue.push(...wave(order, .012, f)); wake(); }
 
   /* ---------- gambar tiap bingkai ---------- */
+  const toys = createToys(still), blots = createPaint(paper), D0 = 22.4;
   function resize() {
-    const r = canvas.getBoundingClientRect(); w = r.width; hgt = r.height; if (!w || !hgt) return;
-    gl.setPixelRatio(Math.min(devicePixelRatio || 1, still && slow ? 1 : 1.75)); gl.setSize(w, hgt, false); const wide = w > 860; cam.aspect = w / hgt;
-    if (wide) cam.setViewOffset(w, hgt, -w * .212, hgt * .05, w, hgt); else cam.clearViewOffset(); cam.updateProjectionMatrix(); cam.userData.d = Math.max(22.4, 10.9 / (2 * Math.tan(cam.fov * Math.PI / 360) * (wide ? w * .6 / hgt : cam.aspect))); dirty = true; wake();
+    w = document.documentElement.clientWidth; hgt = still ? Math.ceil(spot.closest('section').getBoundingClientRect().bottom + scrollY) : innerHeight; if (!w || !hgt || !visible) return;
+    const dpr = Math.min(devicePixelRatio || 1, still && slow ? 1 : 1.75); canvas.classList.toggle('still', still); paper.classList.toggle('still', still);
+    gl.setPixelRatio(dpr); gl.setSize(w, hgt); blots.resize(w, hgt, dpr); measure(); dirty = true; wake();
+  }
+  function measure() {
+    const r = spot.getBoundingClientRect(), y = scrollY; at0 = { x: r.left + r.width / 2, y: r.top + y + r.height / 2, u: Math.min(r.width / 10.9, r.height / 9.9) };
+    toys.layout(w, hgt, y, still); blots.ground(at0.x, at0.y + at0.u * 4.75, at0.u); dirty = true; wake();
+  }
+  function draw(top) {
+    blots.draw(time, top, still); gl.clear(); gl.shadowMap.needsUpdate = false; toys.render(gl, top); const cy = at0.y - top;
+    seenHouse = cy > -at0.u * 6 && cy < hgt + at0.u * 6; if (!seenHouse) return;
+    cam.aspect = w / hgt; cam.fov = 2 * Math.atan(hgt / (2 * at0.u * D0)) * 180 / Math.PI; cam.setViewOffset(w, hgt, w / 2 - at0.x, hgt / 2 - cy, w, hgt);
+    const t = yaw + (still ? 0 : top / hgt * .9); cam.position.set(Math.sin(t) * Math.cos(pitch) * D0, 2.35 + Math.sin(pitch) * D0, Math.cos(t) * Math.cos(pitch) * D0); cam.lookAt(0, 2.35, 0); cam.updateMatrixWorld();
+    gl.clearDepth(); if (shadow) { gl.shadowMap.needsUpdate = true; shadow = false; } gl.render(scene, cam);
   }
   function frame(now) {
-    raf = 0; if (!visible || !w) return; const gap = now - last, dt = Math.min(.2, gap / 1000 || .016); last = now; if (adapt && !still && ++seen > 3) { if (gap > 70) slow++; if (seen >= 15) { if (slow > 7) calm(); seen = slow = still ? slow : 0; } } if (!still) time += dt;
+    raf = 0; if (!visible || !w || !at0) return; const gap = now - last, dt = Math.min(.2, gap / 1000 || .016); last = now; if (adapt && !still && ++seen > 2) { row = gap > 110 ? row + 1 : 0; if (row > 3) slow = seen = 15; if (gap > 70) slow++; if (seen >= 15) { if (slow > 7) calm(); seen = slow = still ? slow : 0; } }
+    if (!still) time += dt;
     while (queue.length && queue[0].at <= time) { const q = queue.shift(); paint(q.p, q.color || q.p.color); }
     for (const p of parts) if (p.t < 1) { p.t = Math.min(1, p.t + dt / .45); const k = p.t * p.t * (3 - 2 * p.t); p.mat.color.lerpColors(p.from, p.to, k); dirty = true; }
-    if (!still) {
-      for (const f of floaters) { f.g.position.y = f.y + Math.sin(time * f.spd + f.p) * f.amp; if (f.rays) f.rays.rotation.z = time * .18; } tree.rotation.z = Math.sin(time * .9) * .012; dirty = true;
-    }
-    const sway = still || drag ? 0 : Math.sin(time * .35) * .1; const k = still ? 1 : 1 - Math.exp(-dt * 4.5); yaw += (goYaw + sway + mouse[0] * .16 - yaw) * k; pitch += (goPitch - mouse[1] * .07 - pitch) * k;
-    if (dirty) {
-      const d = cam.userData.d; cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, 2.35 + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d); cam.lookAt(0, 2.35, 0);
-      if (shadow) { gl.shadowMap.needsUpdate = true; shadow = false; } gl.render(scene, cam); dirty = false;
-    }
+    if (!still) { for (const f of floaters) { f.g.position.y = f.y + Math.sin(time * f.spd + f.p) * f.amp; if (f.rays) f.rays.rotation.z = time * .18; } tree.rotation.z = Math.sin(time * .9) * .012; toys.step(Math.min(dt, .04), time, scrollY); dirty = true; }
+    const sway = still || drag?.house ? 0 : Math.sin(time * .35) * .1; const k = still ? 1 : 1 - Math.exp(-dt * 4.5); yaw += (goYaw + sway + mouse[0] * .16 - yaw) * k; pitch += (goPitch - mouse[1] * .07 - pitch) * k;
+    if (dirty) { draw(still ? 0 : scrollY); dirty = false; }
     if (!still || parts.some(p => p.t < 1)) wake();
   }
   function wake() { if (!raf && visible) raf = requestAnimationFrame(frame); }
 
-  const ray = new T.Raycaster(), find = e => { const r = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam); return ray.intersectObjects(hits, false)[0]?.object.userData.part; };
-  canvas.addEventListener('pointerdown', e => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, yaw: goYaw, pitch: goPitch, far: 0 }; if (e.pointerType === 'mouse') canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener('pointermove', e => {
-    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.far = Math.max(drag.far, Math.hypot(dx, dy)); if (drag.far > 6) { goYaw = Math.max(-1.25, Math.min(1.25, drag.yaw - dx * .007)); if (e.pointerType === 'mouse') goPitch = Math.max(-.02, Math.min(.6, drag.pitch + dy * .004)); dirty = true; wake(); } return; }
-    if (e.pointerType === 'mouse') { const r = canvas.getBoundingClientRect(); if (!still) mouse = [(e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1].map(v => -v); canvas.style.cursor = find(e) ? 'pointer' : 'grab'; }
+  /* ---------- kursor dan sentuhan di seluruh halaman ---------- */
+  const ray = new T.Raycaster(), busy = e => !visible || e.target.closest?.('button,a,input,select,textarea,label,summary,dialog,.card,.wipe:not(.off)'), top = () => still ? 0 : scrollY;
+  const find = e => { if (!seenHouse) return; ray.setFromCamera(new T.Vector2(e.clientX / w * 2 - 1, 1 - (e.clientY + scrollY - top()) / hgt * 2), cam); return ray.intersectObjects(hits, false)[0]?.object.userData.part; };
+  const pageY = e => e.clientY + scrollY;
+  addEventListener('pointerdown', e => { if (e.button || busy(e)) return; const p = find(e); drag = { x: e.clientX, y: e.clientY, yaw: goYaw, pitch: goPitch, far: 0, house: !!p, p }; if (p && e.pointerType === 'mouse') e.preventDefault(); });
+  addEventListener('pointermove', e => {
+    if (!visible) return; const pen = e.pointerType !== 'touch';
+    if (!still && (pen || drag)) { toys.pointer(e.clientX, pageY(e)); if (!drag?.house) blots.trail(e.clientX, pageY(e), time); }
+    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.far = Math.max(drag.far, Math.hypot(dx, dy)); if (drag.house && drag.far > 6) { goYaw = Math.max(-1.25, Math.min(1.25, drag.yaw - dx * .007)); if (pen) goPitch = Math.max(-.02, Math.min(.6, drag.pitch + dy * .004)); dirty = true; wake(); } return; }
+    if (pen) { if (!still) mouse = [e.clientX / w * 2 - 1, e.clientY / innerHeight * 2 - 1].map(v => -v); document.body.style.cursor = busy(e) ? '' : find(e) || toys.find(e.clientX, pageY(e), top()) ? 'pointer' : ''; }
   });
-  canvas.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && d.far <= 6) { const p = find(e); if (p) tap(p); } });
-  canvas.addEventListener('pointercancel', () => { drag = null; }); canvas.addEventListener('pointerleave', () => { mouse = [0, 0]; });
+  addEventListener('pointerup', e => {
+    const d = drag; drag = null; if (e.pointerType === 'touch') toys.pointer(null); if (!d || d.far > 6 || !visible) return; if (d.p) { tap(d.p); return; }
+    if (still) return; const c = toys.tap(e.clientX, pageY(e), top()); blots.splash(e.clientX, pageY(e), time, c);
+  });
+  addEventListener('pointercancel', () => { drag = null; toys.pointer(null); }); document.documentElement.addEventListener('pointerleave', () => { mouse = [0, 0]; toys.pointer(null); });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); visible = false; api.onlost(); });
-  new ResizeObserver(resize).observe(canvas); new IntersectionObserver(([e]) => { visible = e.isIntersecting; last = performance.now(); wake(); }).observe(canvas);
-  setNight(night); resize();
-  const api = { setNight(on) { setNight(on); wake(); }, shuffle, onlost() {}, stats: () => ({ parts: parts.length, on: parts.filter(p => p.on).length, calls: gl.info.render.calls, tri: gl.info.render.triangles, yaw, still, queue: queue.length }) };
+  addEventListener('resize', resize); new ResizeObserver(() => { const on = !!spot.offsetParent; if (on !== visible) { visible = on; last = performance.now(); document.body.style.cursor = ''; if (on) resize(); } else if (on) { if (still) resize(); else measure(); } }).observe(document.getElementById('home'));
+  document.addEventListener('visibilitychange', () => { last = performance.now(); });
+  const api = { shuffle, start: resize, onlost() {}, oncalm() {}, stats: () => ({ parts: parts.length, on: parts.filter(p => p.on).length, calls: gl.info.render.calls, tri: gl.info.render.triangles, yaw, still, time, queue: queue.length, toys: toys.stats(), blots: blots.count() }) };
   return api;
 }

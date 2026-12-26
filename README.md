@@ -67,6 +67,6 @@ HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cad
 
 **Suara** (`docs/js/sound.js`) dibuat dengan Web Audio, tanpa file: latar (enam lagu yang disusun kode, lihat `STYLE`; hujan; api unggun) dan suara tiap alat. Awalnya mati; pilihan pengguna diingat. Hanya bunyi saat gambar terbuka dan berhenti saat pindah tab.
 
-**Rumah 3D di beranda** (`docs/js/house3d.js`) memakai Three.js 0.170 yang ikut disimpan di `docs/js/vendor` (lisensi MIT). Kalau perangkat tidak mendukung WebGL, gambar rumah biasa yang tampil. Berhenti digambar saat tidak terlihat.
+**Beranda 3D** memakai Three.js 0.170 di `docs/js/vendor` (lisensi MIT). `house3d.js`: panggung dan rumah; `toys3d.js`: alat melayang dan kolam bola; `paint.js`: jejak dan percikan cat; `shapes3d.js`: bentuk dasar. Perangkat lambat dan pengaturan "kurangi gerakan" mendapat versi diam; tanpa WebGL tampil gambar rumah biasa. Beranda selalu putih; layar menggambar tetap mengikuti mode gelap.
 
 **Kertas melebar sendiri.** Garis, bentuk, atau teks yang lewat tepi membuat kertas bertambah, paling besar 4096 per sisi dan 7,5 juta piksel (`PAD`, `SIDE`, `AREA` di `docs/js/engine.js`; batas sisi juga ada di `supabase.sql`).

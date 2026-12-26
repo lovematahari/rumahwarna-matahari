@@ -20,15 +20,19 @@ document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = icon('x')
 
 const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rw-' + k, JSON.stringify(v)); } catch { /* penyimpanan peramban dimatikan */ } } };
 
-/* ---------- rumah 3D di beranda ---------- */
+/* ---------- beranda 3D ---------- */
 // Gambar biasa (wipe) tetap tampil sampai 3D siap, dan dipakai seterusnya kalau perangkat tidak mendukung.
 (async () => {
   try {
-    const { createHouse } = await import('./house3d.js'), dark = matchMedia('(prefers-color-scheme: dark)'), night = () => (document.documentElement.dataset.theme || (dark.matches ? 'dark' : 'light')) === 'dark';
-    const h = createHouse($('house'), { still: matchMedia('(prefers-reduced-motion: reduce)').matches, night: night() }), hero = $('hero'); hero.classList.add('d3');
-    h.onlost = () => hero.classList.remove('d3'); $('shuffle').onclick = h.shuffle; dark.onchange = () => h.setNight(night()); new MutationObserver(() => h.setNight(night())).observe(document.documentElement, { attributeFilter: ['data-theme'] });
-  } catch (e) { console.info('Rumah 3D tidak tersedia:', e.message); }
+    const { createStage } = await import('./house3d.js'), root = $('home'), spot = $('wipe'), show3 = on => { root.classList.toggle('d3', on); spot.classList.toggle('off', on); };
+    const h = createStage($('house'), $('paper'), { spot, still: matchMedia('(prefers-reduced-motion: reduce)').matches });
+    h.onlost = () => show3(false); h.oncalm = () => root.classList.add('calm'); $('shuffle').onclick = h.shuffle; show3(true); h.start();
+  } catch (e) { console.info('Tampilan 3D tidak tersedia:', e.message); }
 })();
+// Kartu miring mengikuti kursor
+if (matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) $('home').addEventListener('pointermove', e => {
+  const c = e.target.closest('.cat:not([open])>summary,.open'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--ry', ((e.clientX - r.left) / r.width - .5).toFixed(3)); c.style.setProperty('--rx', (.5 - (e.clientY - r.top) / r.height).toFixed(3));
+});
 
 /* ---------- suara ---------- */
 const sound = createSound({ bg: false, kind: 'musik', fx: false, vol: 60, ...mem.get('sound', {}) });
