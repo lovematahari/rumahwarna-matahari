@@ -50,33 +50,30 @@
       <p>Ketuk satu kategori untuk membukanya, ketuk lagi untuk menutup. Semua digambar khusus untuk aplikasi ini.</p>
       <div id="cats"></div>
     </section>
-    <section class="band" id="game">
-      <h2>Game campur warna</h2>
-      <p>Tiru warna di kertas contoh dengan menuang cat, lalu aduk pakai kuas sampai rata. Makin mirip, makin banyak poinnya.</p>
-      <div id="g-board">
-        <div class="g-top">
-          <div class="seg" role="radiogroup" aria-label="Tingkat kesulitan">
-            <label><input type="radio" name="glevel" value="mudah"><span>Mudah</span></label>
-            <label><input type="radio" name="glevel" value="sedang"><span>Sedang x2</span></label>
-            <label><input type="radio" name="glevel" value="sulit"><span>Sulit x3</span></label>
-          </div>
-          <dl><div><dt>Poinmu</dt><dd id="g-total">0</dd></div><div><dt>Terbaik</dt><dd id="g-best">0%</dd></div><div><dt>Dimainkan</dt><dd id="g-n">0</dd></div></dl>
-        </div>
+    <section class="band bye" id="bye"><h2>Happy coloring Matahari!</h2><p>Aduk bola catnya, atau klik untuk meledakkannya.</p></section>
+  </main>
+</div>
+
+<div id="game" hidden>
+  <header class="g-bar">
+    <button id="g-back" class="ib" aria-label="Kembali ke beranda"></button>
+    <h1>Game campur warna</h1>
+    <dl><div><dt>Poinmu</dt><dd id="g-total">0</dd></div><div><dt>Terbaik</dt><dd id="g-best">0%</dd></div><div><dt>Dimainkan</dt><dd id="g-n">0</dd></div></dl>
+    <button id="g-sound" class="ib" aria-label="Suara"></button>
+  </header>
+  <main id="g-board">
         <div id="g-play">
           <div class="g-two">
-            <figure><div id="g-goal" role="img" aria-label="Kertas contoh warna"></div><figcaption>Tiru warna ini</figcaption></figure>
+            <figure><div id="g-goal"><button type="button" class="btn main" id="g-draw">Keluarkan warna</button></div><figcaption id="g-goalsay" role="status"></figcaption></figure>
             <figure><div class="bowl"><canvas id="g-mix" role="img" aria-label="Mangkuk campuranmu. Tekan dan geser untuk mengaduk"></canvas><svg id="g-brush" viewBox="0 0 60 300" aria-hidden="true"><defs><linearGradient id="gb1"><stop stop-color="#8a4b22"/><stop offset=".35" stop-color="#d08a4e"/><stop offset="1" stop-color="#7a3f1b"/></linearGradient><linearGradient id="gb2"><stop stop-color="#8d929c"/><stop offset=".35" stop-color="#fbfcff"/><stop offset="1" stop-color="#7b808b"/></linearGradient></defs><path d="M24 206Q18 120 26 20Q30 6 34 20Q42 120 36 206Z" fill="url(#gb1)"/><path d="M22 204h16l3 38H19z" fill="url(#gb2)"/><path d="M20 214h20M19.500 232h21" stroke="#6d727c" stroke-width="1.500"/><path class="hair" d="M19 241h22q6 24-3 42-4 11-8 17-4-6-8-17-9-18-3-42z"/><path d="M26 246q-3 22 1 40M33 246q3 20-1 38" stroke="#000" stroke-opacity=".18" stroke-width="1.500" fill="none"/></svg></div><figcaption><span id="g-say" role="status"></span><span id="g-bar"></span></figcaption></figure>
           </div>
           <div id="g-pots" role="group" aria-label="Pilihan cat"></div>
-          <div class="g-act"><button type="button" class="btn" id="g-stir">Aduk otomatis</button><button type="button" class="btn" id="g-undo">Ambil 1 tetes</button><button type="button" class="btn" id="g-clear">Kosongkan</button><button type="button" class="btn" id="g-skip">Ganti soal</button><button type="button" class="btn main" id="g-go">Nilai warnaku</button></div>
+          <div class="g-act"><button type="button" class="btn" id="g-stir">Aduk otomatis</button><button type="button" class="btn" id="g-undo">Ambil 1 tetes</button><button type="button" class="btn" id="g-clear">Kosongkan</button><button type="button" class="btn" id="g-skip">Warna lain</button><button type="button" class="btn main" id="g-go">Nilai warnaku</button></div>
         </div>
         <div id="g-res" role="status" hidden>
           <div id="g-pair"><span>Contoh</span><span>Punyamu</span></div>
           <div><p id="g-pct"></p><p id="g-got"></p><h3 id="g-title"></h3><p id="g-note"></p><button type="button" class="btn main" id="g-next">Warna berikutnya</button></div>
         </div>
-      </div>
-    </section>
-    <section class="band bye" id="bye"><h2>Happy coloring Matahari!</h2><p>Aduk bola catnya, atau klik untuk meledakkannya.</p></section>
   </main>
 </div>
 
@@ -189,7 +186,7 @@
   <h2>Suara</h2>
   <label class="tg"><input id="s-bg" type="checkbox"><span>Suara latar yang cozy</span></label>
   <div id="s-kind" role="radiogroup" aria-label="Pilihan suara latar"></div>
-  <label class="tg"><input id="s-fx" type="checkbox"><span>Suara saat mewarnai</span></label>
+  <label class="tg"><input id="s-fx" type="checkbox"><span id="s-fxname">Suara saat mewarnai</span></label>
   <label class="sl">Keras suara <output id="s-out"></output><input id="s-vol" type="range" min="5" max="100"></label>
   <button class="btn main">Selesai</button>
   <button type="button" class="ib x" data-close aria-label="Tutup"></button>

@@ -23,12 +23,11 @@ const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k
 
 /* ---------- beranda 3D ---------- */
 // Gambar biasa (wipe) tetap tampil sampai 3D siap, dan dipakai seterusnya kalau perangkat tidak mendukung.
-let stage3 = null;
 (async () => {
   try {
     const { createStage } = await import('./house3d.js'), root = $('home'), spot = $('wipe'), show3 = on => { root.classList.toggle('d3', on); spot.classList.toggle('off', on); };
     const h = createStage($('house'), $('paper'), { spot, still: matchMedia('(prefers-reduced-motion: reduce)').matches });
-    h.onlost = () => show3(false); h.oncalm = () => root.classList.add('calm'); $('shuffle').onclick = h.shuffle; show3(true); h.start(); stage3 = h;
+    h.onlost = () => show3(false); h.oncalm = () => root.classList.add('calm'); $('shuffle').onclick = h.shuffle; show3(true); h.start();
   } catch (e) { console.info('Tampilan 3D tidak tersedia:', e.message); }
 })();
 // Kartu miring mengikuti kursor
@@ -37,14 +36,15 @@ if (matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').match
 });
 
 /* ---------- suara ---------- */
-const sound = createSound({ bg: false, kind: 'musik', fx: false, vol: 60, ...mem.get('sound', {}) });
+const sound = createSound({ bg: false, kind: 'musik', fx: false, gfx: true, vol: 60, ...mem.get('sound', {}) });
 $('s-kind').append(...[['Musik', SONGS], ['Suara alam', NATURE]].flatMap(([name, list]) => [el('h3', { textContent: name }), el('div', { className: 'seg' }, ...list.map(([v, t]) => { const r = el('input', { type: 'radio', name: 'skind', value: v }); r.onchange = () => { sound.set.kind = v; sound.set.bg = true; soundUI(); }; return el('label', {}, r, el('span', { textContent: t })); }))]));
+const fxKey = () => $('game').hidden ? 'fx' : 'gfx';
 function soundUI() {
-  const s = sound.set, on = s.bg || s.fx; $('s-bg').checked = s.bg; $('s-fx').checked = s.fx; $('s-vol').value = s.vol; $('s-out').textContent = s.vol + '%'; for (const r of document.querySelectorAll('[name=skind]')) r.checked = r.value === s.kind;
-  $('sound').innerHTML = icon(on ? 'suara' : 'senyap'); $('sound').setAttribute('aria-label', on ? 'Suara menyala' : 'Suara mati'); $('sound').title = 'Suara'; mem.set('sound', s); sound.sync();
+  const s = sound.set, fx = s[fxKey()], on = s.bg || fx; $('s-bg').checked = s.bg; $('s-fx').checked = fx; $('s-fxname').textContent = $('game').hidden ? 'Suara saat mewarnai' : 'Suara tuang dan kuas'; $('s-vol').value = s.vol; $('s-out').textContent = s.vol + '%'; for (const r of document.querySelectorAll('[name=skind]')) r.checked = r.value === s.kind;
+  for (const b of [$('sound'), $('g-sound')]) { b.innerHTML = icon(on ? 'suara' : 'senyap'); b.setAttribute('aria-label', on ? 'Suara menyala' : 'Suara mati'); b.title = 'Suara'; } mem.set('sound', s); sound.sync();
 }
-$('s-bg').onchange = e => { sound.set.bg = e.target.checked; soundUI(); }; $('s-fx').onchange = e => { sound.set.fx = e.target.checked; soundUI(); if (e.target.checked) sound.hit('isi'); }; $('s-vol').oninput = e => { sound.set.vol = +e.target.value; soundUI(); };
-$('sound').onclick = () => $('d-sound').showModal(); for (const ev of ['pointerup', 'keydown']) addEventListener(ev, () => sound.wake(), true); soundUI();
+$('s-bg').onchange = e => { sound.set.bg = e.target.checked; soundUI(); }; $('s-fx').onchange = e => { sound.set[fxKey()] = e.target.checked; soundUI(); if (e.target.checked) sound.hit('isi'); }; $('s-vol').oninput = e => { sound.set.vol = +e.target.value; soundUI(); };
+$('sound').onclick = $('g-sound').onclick = () => $('d-sound').showModal(); for (const ev of ['pointerup', 'keydown']) addEventListener(ev, () => sound.wake(), true); soundUI();
 
 /* ---------- dialog & pesan ---------- */
 let toastT; const toast = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 3200); };
@@ -101,8 +101,17 @@ $('cats').append(...CATS.map(([id, name, note, set]) => {
   return d;
 }));
 $('go-doll').onclick = () => openTemplate(doll);
-const game = createGame({ $, el, mem, store, onwin: (c, r) => { for (const x of [r.left - 20, r.right + 20]) stage3?.splash?.(x, r.top + r.height * (.25 + Math.random() * .5), c); } });
-$('go-game').onclick = () => $('game').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+/* ---------- halaman game ---------- */
+// Punya alamat sendiri (#campur-warna), jadi bisa dibagikan dan tombol kembali peramban ikut jalan.
+const game = createGame({ $, el, mem, store, sound }), GAME = '#campur-warna', title0 = document.title;
+function route() {
+  if (cur) return; const on = location.hash === GAME; if (on === !$('game').hidden) return;
+  $('home').hidden = on; $('game').hidden = !on; document.title = on ? 'Game campur warna - ' + title0 : title0; sound.active(on && 'game'); soundUI(); if (!on) game.stop(); if (on) scrollTo(0, 0); else scrollTo(0, homeY);
+}
+let homeY = 0; $('g-back').innerHTML = $('back').innerHTML;
+$('go-game').onclick = () => { homeY = scrollY; history.pushState({ game: 1 }, '', GAME); route(); };
+$('g-back').onclick = () => { if (history.state?.game) history.back(); else { history.replaceState(null, '', location.pathname + location.search); route(); } };
+addEventListener('popstate', route); addEventListener('hashchange', route);
 $('go-upload').onclick = () => $('file').click();
 $('go-draw').onclick = async () => { const v = await show($('d-new')); if (v) { const [w, h] = v.split('x').map(Number); openWork({ title: 'Gambarku' }, { w, h, gap: 2 }, 'pena'); } };
 
@@ -140,7 +149,7 @@ const homeErr = m => ask('Tidak bisa dibuka', m, [['', 'Tutup', 1]]);
 
 function openWork(meta, data, tool) {
   txt = shp = null; cur = { id: null, tpl: null, ...meta }; dirty = false; clearTimeout(saveT);
-  $('home').hidden = true; $('editor').hidden = false; sound.active(true); $('title').value = cur.title; $('m-ref').hidden = !cur.tpl; $('status').textContent = '';
+  $('home').hidden = true; $('editor').hidden = false; sound.active('editor'); soundUI(); $('title').value = cur.title; $('m-ref').hidden = !cur.tpl; $('status').textContent = '';
   eng.vw = 0; eng.load(data); $('lines').checked = false; eng.resize(); $('gap').value = eng.gap; $('gap-out').textContent = eng.gap; setTool(tool || (TOOLS[state.tool]?.line ? 'isi' : state.tool));
   setTimeout(() => eng.labels(), 60);
 }
@@ -221,7 +230,7 @@ $('back').onclick = async () => {
     if (store.user && store.canSave) { if (!await save(false) && await ask('Belum tersimpan', 'Perubahan terakhir gagal disimpan. Tetap keluar?', [['ya', 'Keluar'], ['', 'Tetap di sini', 1]]) !== 'ya') return; }
     else { const v = await ask('Simpan dulu?', 'Karyamu belum disimpan dan akan hilang kalau kamu keluar.', [['simpan', 'Simpan', 1], ['buang', 'Keluar saja'], ['', 'Batal']]); if (!v || (v === 'simpan' && !await saveNow())) return; }
   }
-  await chain; clearTimeout(saveT); cur = null; dirty = false; sound.active(false); $('editor').hidden = true; $('home').hidden = false; $('panel').classList.remove('open'); refresh();
+  await chain; clearTimeout(saveT); cur = null; dirty = false; sound.active(false); $('editor').hidden = true; $('home').hidden = false; $('panel').classList.remove('open'); route(); refresh();
 };
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
@@ -515,3 +524,5 @@ addEventListener('keyup', e => { if (e.key === ' ') { space = false; if (state.t
 new ResizeObserver(() => { if (cur) eng.resize(); }).observe($('stage'));
 
 setColor(state.a); drawRecent(); refresh();
+
+route();      // buka langsung ke game kalau alamatnya #campur-warna

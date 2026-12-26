@@ -69,6 +69,6 @@ HTTPS diurus otomatis oleh Caddy. Semua akun dan karya ada di folder `data`; cad
 
 **Beranda 3D** memakai Three.js 0.170 di `docs/js/vendor` (lisensi MIT). `house3d.js`: panggung dan rumah; `toys3d.js`: alat melayang dan kolam bola; `paint.js`: jejak dan percikan cat; `shapes3d.js`: bentuk dasar. Perangkat lambat dan pengaturan "kurangi gerakan" mendapat versi diam; tanpa WebGL tampil gambar rumah biasa. Beranda selalu putih; layar menggambar tetap mengikuti mode gelap.
 
-**Game campur warna** (`mix.js` hitungan, `bowl.js` mangkuk dan adukan kuas, `game.js` tampilan). Kemiripan dihitung dengan CIEDE2000. Poin = persen x tingkat (1, 2, 3), bonus 50 mulai 98%. Poin disimpan di peramban, dan di data akun Supabase kalau pengguna masuk; pengguna yang paham teknis bisa mengubahnya sendiri, jadi jangan dipakai untuk hadiah bernilai uang.
+**Game campur warna** punya halaman sendiri di `#campur-warna` (`mix.js` hitungan, `bowl.js` mangkuk dan adukan kuas, `game.js` tampilan). Kemiripan dihitung dengan CIEDE2000. Contoh warna dibuat dari semua resep sampai 8 tetes, yang terlalu mirip dibuang, dan tidak berulang sampai habis. Poin = persen, bonus 50 mulai 98%. Poin disimpan di peramban, dan di data akun Supabase kalau pengguna masuk; pengguna yang paham teknis bisa mengubahnya sendiri, jadi jangan dipakai untuk hadiah bernilai uang.
 
 **Kertas melebar sendiri.** Garis, bentuk, atau teks yang lewat tepi membuat kertas bertambah, paling besar 4096 per sisi dan 7,5 juta piksel (`PAD`, `SIDE`, `AREA` di `docs/js/engine.js`; batas sisi juga ada di `supabase.sql`).

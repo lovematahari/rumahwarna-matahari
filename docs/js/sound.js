@@ -131,11 +131,16 @@ export function song(c, out, name) {
 // Suara alat: [jenis derau, frekuensi, ketajaman, keras, terus bunyi walau diam]
 const TOOL = {
   pensil: ['gores', 3100, .8, .5], alkohol: ['halus', 1500, 1.1, .85], akrilik: ['halus', 1050, 1.2, .95], cat: ['halus', 620, .7, .8], airbrush: ['gores', 5200, .5, .2, 1],
-  blend: ['halus', 480, .8, .8], hapus: ['gores', 850, 1.3, .7], hapusgaris: ['gores', 850, 1.3, .7], pena: ['gores', 4300, 1.4, .42],
+  blend: ['halus', 480, .8, .8], hapus: ['gores', 850, 1.3, .7], hapusgaris: ['gores', 850, 1.3, .7], pena: ['gores', 4300, 1.4, .42], aduk: ['halus', 760, .6, 1.8],
 };
 export function brush(c, out) {
   const buf = {}, live = {};
   return {
+    pour() {      // cat kental mengalir: desis rendah ditambah gelembung "gluk-gluk" yang makin naik nadanya
+      const t = c.currentTime, s = c.createBufferSource(), lp = filter(c, 'lowpass', 900, .8), g = gain(c, 0); s.buffer = buf.halus ||= loopBuffer(c, 3, FILL.halus, 1); s.loop = true; chain(s, lp, g, out); s.start(t, rnd(0, 2)); s.stop(t + .9);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.3, t + .07); g.gain.setValueAtTime(.3, t + .38); g.gain.setTargetAtTime(0, t + .42, .08); lp.frequency.setValueAtTime(650, t); lp.frequency.linearRampToValueAtTime(1500, t + .5);
+      for (let i = 0; i < 6; i++) { const a = t + .05 + i * .075 + rnd(0, .02), o = c.createOscillator(), v = gain(c, 0), f = (210 + i * 34) * rnd(.9, 1.12); chain(o, v, out); o.frequency.setValueAtTime(f, a); o.frequency.exponentialRampToValueAtTime(f * 1.9, a + .07); v.gain.setValueAtTime(0, a); v.gain.linearRampToValueAtTime(.24, a + .008); v.gain.setTargetAtTime(0, a + .03, .022); o.start(a); o.stop(a + .25); }
+    },
     start(tool) {
       const [kind, f, q, g, hold] = TOOL[tool] || TOOL.pena, s = c.createBufferSource(); this.stop();
       s.buffer = buf[kind] ||= loopBuffer(c, 3, FILL[kind], 1); s.loop = true; const bp = filter(c, 'bandpass', f, q), v = gain(c, 0); chain(s, bp, v, out); s.start(c.currentTime, rnd(0, 2.5));
@@ -148,6 +153,7 @@ export function brush(c, out) {
     },
     stop() { const n = live.now; if (!n) return; live.now = null; const t = c.currentTime; n.v.gain.cancelScheduledValues(t); n.v.gain.setTargetAtTime(0, t, .035); n.s.stop(t + .4); },
     hit(kind) {
+      if (kind === 'tuang') return this.pour(); if (kind === 'menang') { [523, 659, 784, 1047].forEach((f, i) => { const t = c.currentTime + i * .09, o = c.createOscillator(), g = gain(c, 0); o.type = 'triangle'; o.frequency.value = f; chain(o, g, out); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.2, t + .01); g.gain.setTargetAtTime(0, t + .06, .12); o.start(t); o.stop(t + .9); }); return; }
       const t = c.currentTime, o = c.createOscillator(), g = gain(c, 0); chain(o, g, out);
       const [a, b, d, v] = kind === 'isi' ? [330, 760, .11, .3] : kind === 'gradasi' ? [260, 900, .3, .2] : [620, 380, .07, .22];     // isi: gelembung; pasang: ketukan kecil
       o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + d); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.setTargetAtTime(0, t + d * .5, d * .4); o.start(t); o.stop(t + d * 4);
@@ -158,7 +164,8 @@ export function brush(c, out) {
 // set: { bg, kind, fx, vol }. Peramban baru mengizinkan suara setelah layar disentuh, jadi wake() dipanggil dari ketukan.
 export function createSound(set) {
   let c = null, master, bg = null, tool, active = false, timer = 0, sleepT = 0;
-  const want = () => active && !document.hidden && (set.bg || set.fx);
+  const effects = () => active === 'game' ? set.gfx : set.fx;      // game punya pilihan efek sendiri
+  const want = () => active && !document.hidden && (set.bg || effects());
   function endBg() { if (!bg) return; const b = bg; bg = null; clearInterval(timer); b.out.gain.setTargetAtTime(0, c.currentTime, .25); setTimeout(() => { b.stop(); b.out.disconnect(); }, 1500); }
   function startBg() {
     const out = gain(c, 0); out.connect(master); out.gain.setTargetAtTime(1, c.currentTime, .8);
@@ -177,6 +184,6 @@ export function createSound(set) {
     if (bg && (!set.bg || bg.kind !== set.kind)) endBg(); if (set.bg && !bg) startBg();
   }
   document.addEventListener('visibilitychange', sync);
-  const fx = fn => { if (c && set.fx && active) fn(tool); };
+  const fx = fn => { if (c && active && effects()) fn(tool); };
   return { set, sync, active(on) { active = on; sync(); }, wake() { if (want() && c?.state !== 'running') sync(); }, start: t => fx(b => b.start(t)), move: v => fx(b => b.move(v)), stop: () => { if (c) tool.stop(); }, hit: k => fx(b => b.hit(k)), get state() { return { ctx: c?.state, bg: bg?.kind }; } };
 }

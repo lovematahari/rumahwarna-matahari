@@ -1,7 +1,5 @@
 // Hitungan untuk game campur warna: mencampur cat, membuat soal, dan menilai kemiripan. Tanpa tampilan supaya mudah diuji.
 export const POTS = [['Merah', [226, 48, 58]], ['Kuning', [255, 214, 48]], ['Biru', [44, 104, 214]], ['Pink', [240, 76, 160]], ['Putih', [252, 250, 246]], ['Hitam', [44, 39, 48]]];
-// tetes minimal dan maksimal, jumlah jenis cat, pengali poin
-export const LEVELS = { mudah: { drops: [2, 3], pots: [2, 2], times: 1 }, sedang: { drops: [3, 5], pots: [2, 3], times: 2 }, sulit: { drops: [5, 8], pots: [3, 4], times: 3 } };
 const E = .02;
 // Cat asli saling menyerap cahaya, jadi dicampur di skala logaritma: kuning + biru = hijau, bukan abu-abu
 export function blend(n) {
@@ -21,15 +19,23 @@ export function deltaE([L1, a1, b1], [L2, a2, b2]) {
   const rT = -2 * Math.sqrt(Cm ** 7 / (Cm ** 7 + 25 ** 7)) * Math.sin(60 * Math.exp(-(((hm - 275) / 25) ** 2)) * R); return Math.sqrt((dL / sL) ** 2 + (dC / sC) ** 2 + (dH / sH) ** 2 + rT * dC / sC * dH / sH);
 }
 export const percent = (a, b) => { const d = deltaE(lab(a), lab(b)); return d < .4 ? 100 : Math.min(99, Math.round(100 / (1 + (d / 15) ** 1.5))); };
-export const points = (pct, level) => pct * LEVELS[level].times + (pct >= 98 ? 50 : 0);
-// Soal selalu dibuat dari resep sungguhan, jadi 100% pasti bisa dicapai
-export function puzzle(level, last, rand = Math.random) {
-  const { drops, pots } = LEVELS[level], int = (a, b) => a + Math.floor(rand() * (b - a + 1));
-  for (let tries = 0; ; tries++) {
-    const ids = POTS.map((_, i) => i), use = []; for (let k = int(...pots); k > 0; k--) use.push(ids.splice(int(0, ids.length - 1), 1)[0]);
-    const n = POTS.map(() => 0); for (const i of use) n[i] = 1; for (let k = Math.max(0, int(...drops) - use.length); k > 0; k--) n[use[int(0, use.length - 1)]]++;
-    const color = blend(n), far = c => deltaE(lab(c), lab(color)) > 9; if (tries > 60 || (POTS.every(p => far(p[1])) && (!last || far(last)) && lab(color)[0] > 36)) return { n, color };
-  }
+export const points = pct => pct + (pct >= 98 ? 50 : 0);
+// Semua contoh warna: setiap resep sampai 8 tetes dan 4 jenis cat, dari yang paling sederhana. Yang terlalu mirip satu sama lain,
+// terlalu gelap, atau sama dengan cat aslinya dibuang. Karena dari resep sungguhan, 100% pasti bisa dicapai.
+export const MAXDROPS = 8;
+let list = null;
+export function samples() {
+  if (list) return list; const kept = [], near = (a, b, d) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 < d * d, pure = POTS.map(p => lab(p[1])); list = [];
+  const n = POTS.map(() => 0), walk = (i, left) => {
+    if (i === POTS.length - 1) { n[i] = left; if (n.filter(Boolean).length > 4) return; const color = blend(n), q = lab(color); if (q[0] < 32 || pure.some(p => near(p, q, 9)) || kept.some(k => near(k, q, 3.2))) return; kept.push(q); list.push({ n: [...n], color }); return; }
+    for (let k = 0; k <= left; k++) { n[i] = k; walk(i + 1, left - k); }
+  };
+  for (let d = 2; d <= MAXDROPS; d++) walk(0, d); return list;
+}
+// Ambil satu warna yang belum pernah keluar; dari dua calon dipilih yang lebih cerah. used = nomor yang sudah keluar; kalau habis, mulai dari awal lagi.
+export function draw(used, last = -1, rand = Math.random) {
+  const all = samples(); let left = all.map((_, i) => i).filter(i => !used.includes(i)); if (!left.length) { used.length = 0; left = all.map((_, i) => i).filter(i => i !== last); }
+  const far = left.filter(i => last < 0 || !all[last] || deltaE(lab(all[i].color), lab(all[last].color)) > 14), from = far.length ? far : left, any = () => from[Math.floor(rand() * from.length)], vivid = i => Math.hypot(...lab(all[i].color).slice(1)), a = any(), b = any(), id = vivid(a) > vivid(b) ? a : b; used.push(id); return { id, ...all[id] };
 }
 // Petunjuk singkat: beda paling besar antara campuran dan contoh
 export function hint(mix, goal) {
