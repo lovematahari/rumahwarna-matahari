@@ -390,7 +390,7 @@ eng.overlay = c => {
   }
   if (shp) { const v = eng.view; c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); strokeShape(c, shp, cfg().size, '#2a2233'); c.restore(); drawHandles(c, shp, v); }
   if (k?.pick) {
-    const t = Math.min(1, (performance.now() - dip) / 380), z = eng.vw < 600 ? .85 : 1;
+    const t = Math.min(1, (performance.now() - dip) / 380), z = eng.vw < 600 ? .64 : .75;
     if ($('pen').checked) drawPen(c, 'pipet', state[state.slot], k.x, k.y, act?.k === 'pick', z, 1 - (1 - t) ** 3, act?.k === 'pick' ? 1 - t * .6 : 0);
     if (k.hex) drawLoupe(c, k.hex, k.x, k.y, k.touch); if (t < 1) eng.paint();
   }

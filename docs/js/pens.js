@@ -42,9 +42,9 @@ DRAW.pipet = (c, k, level, squeeze) => {
 };
 // Lingkaran contoh: warna yang sedang ditunjuk ujung pipet
 export function drawLoupe(c, color, x, y, touch) {
-  const r = touch ? 30 : 23, d = touch ? 76 : 50, left = x > d + r + 6, up = y > d + r + 6, u = x + (left ? -d : d) * (touch && up && left ? .55 : 1), v = y + (up && left ? -d : d);
-  c.save(); c.shadowColor = 'rgba(20,10,40,.35)'; c.shadowBlur = 10; c.shadowOffsetY = 3; c.beginPath(); c.arc(u, v, r + 5, 0, 7); c.fillStyle = '#fff'; c.fill(); c.restore();
-  c.beginPath(); c.arc(u, v, r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 1.4; c.strokeStyle = INK; c.stroke(); c.beginPath(); c.arc(u, v, r + 5, 0, 7); c.stroke();
+  const r = touch ? 22 : 16, d = touch ? 62 : 38, left = x > d + r + 6, up = y > d + r + 6, u = x + (left ? -d : d) * (touch && up && left ? .55 : 1), v = y + (up && left ? -d : d);
+  c.save(); c.shadowColor = 'rgba(20,10,40,.35)'; c.shadowBlur = 10; c.shadowOffsetY = 3; c.beginPath(); c.arc(u, v, r + 4, 0, 7); c.fillStyle = '#fff'; c.fill(); c.restore();
+  c.beginPath(); c.arc(u, v, r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 1.4; c.strokeStyle = INK; c.stroke(); c.beginPath(); c.arc(u, v, r + 4, 0, 7); c.stroke();
 }
 
 export function drawPen(c, tool, color, x, y, down, k = 1, ...more) {
