@@ -82,9 +82,9 @@ function supabaseStore({ url, key }) {
     },
     rename: (id, title) => call('/rest/v1/works?id=eq.' + id, { method: 'PATCH', json: { title } }),
     async remove(id) { const o = await row(id); await call('/rest/v1/works?id=eq.' + id, { method: 'DELETE' }); if (o) await drop(files(id, o.ver)); },
-    async open(w) {
+    async open(w, keys = ['line', 'color']) {      // keys: bagian yang diunduh
       const get = async k => URL.createObjectURL(await (await call(`/storage/v1/object/authenticated/${B}/${file(w.id, w.ver, k)}`)).blob());
-      const [line, color] = await Promise.all([get('line'), get('color')]); return { line, color };
+      return Object.fromEntries(await Promise.all(keys.map(async k => [k, await get(k)])));
     },
     // Poin game ikut data akun, jadi tidak perlu tabel baru
     async getGame() { return (await (await call('/auth/v1/user')).json()).user_metadata?.game; },
@@ -116,7 +116,7 @@ function serverStore() {
     },
     rename: (id, title) => call('works/' + id, 'PATCH', { title }),
     remove: id => call('works/' + id, 'DELETE'),
-    async open(w) { const [line, color] = await Promise.all(['line', 'color'].map(k => getBlobURL(`api/works/${w.id}/${k}?v=${w.updated}`))); return { line, color }; },
+    async open(w, keys = ['line', 'color']) { return Object.fromEntries(await Promise.all(keys.map(async k => [k, await getBlobURL(`api/works/${w.id}/${k}?v=${w.updated}`)]))); },
     download: saveFile,
   };
   return S;
@@ -152,7 +152,7 @@ function claudeStore() {
     },
     rename: (id, title) => col.doc(id).update({ title }),
     async remove(id) { const r = col.doc(id), s = await r.get(), o = s.exists ? { ...s.data() } : null; await r.delete(); if (o) drop([o.lineId, o.colorId, o.thumbId]); },
-    async open(w) { const [line, color] = await Promise.all([w.lineId, w.colorId].map(i => getBlobURL(url(i)))); return { line, color }; },
+    async open(w, keys = ['line', 'color']) { return Object.fromEntries(await Promise.all(keys.map(async k => [k, await getBlobURL(url(w[k + 'Id']))]))); },
     async download(filename, data) {
       if (!downloads) throw new Error('Unduhan tidak tersedia di tampilan ini.');
       try { await downloads.save({ filename, data }); } catch { throw new Error('Unduhan dibatalkan.'); }

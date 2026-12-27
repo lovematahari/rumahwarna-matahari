@@ -124,10 +124,11 @@ export class Engine {
     this.guard = true; this.pigment = true; this.gap = 0;
     this.undoStack = []; this.redoStack = [];
     this.onchange = () => {}; this.onview = () => {}; this.onfull = () => {}; this.grown = null; this.needFit = false;
-    this.cursor = null; this.w = 0;
+    this.cursor = null; this.w = 0; this.peeking = false; this.peek = 0;
   }
 
   load({ w, h, ink, px, tint, gap = 0 }) {
+    this.peeking = false; this.peek = 0; this.plain = null;
     this.w = w; this.h = h; this.gap = gap;
     this.ink = ink || new Uint8Array(w * h);
     const layer = a => ({ px: a, base: a.slice() });
@@ -240,6 +241,12 @@ export class Engine {
   }
   toDoc(x, y) { return [(x - this.view.x) / this.view.s, (y - this.view.y) / this.view.s]; }
   paint() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+  // Gambar awal: garisnya saja, tanpa warna. Hanya tampilan, karyanya tidak berubah.
+  setPeek(on, soft = true) {
+    if (on === this.peeking) return; this.peeking = on; this.peekT = performance.now() - (soft ? 0 : 1e4); this.peekFrom = this.peek;
+    if (on) { const c = this.plain = document.createElement('canvas'); c.width = this.w; c.height = this.h; const x = c.getContext('2d'); x.drawImage(this.lineCv, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = `rgb(${INK_RGB})`; x.fillRect(0, 0, this.w, this.h); }
+    this.paint();
+  }
   draw() {
     const c = this.cx, v = this.view, d = this.dpr || 1; if (!this.w || !this.vw) return;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.cv.width, this.cv.height);
@@ -249,7 +256,12 @@ export class Engine {
     const g = this.ghost?.();              // calon kertas tambahan untuk bentuk atau teks yang belum dipasang
     if (g) { const q = [-g.l, -g.t, this.w + g.l + g.r, this.h + g.t + g.b]; c.save(); c.fillStyle = 'rgba(255,255,255,.86)'; c.beginPath(); c.rect(...q); c.rect(0, 0, this.w, this.h); c.fill('evenodd'); c.setLineDash([9 / v.s, 7 / v.s]); c.lineWidth = 2 / v.s; c.strokeStyle = '#3a7bd5'; c.strokeRect(...q); c.restore(); }
     c.imageSmoothingEnabled = v.s * d < 5; c.imageSmoothingQuality = 'high';
-    c.drawImage(this.colorCv, 0, 0); c.drawImage(this.lineCv, 0, 0);
+    if (this.plain) {
+      const t = Math.min(1, (performance.now() - this.peekT) / 220), q = this.peek = this.peekFrom + (this.peeking - this.peekFrom) * t;
+      c.globalAlpha = 1 - q; c.drawImage(this.colorCv, 0, 0); c.drawImage(this.lineCv, 0, 0); c.globalAlpha = q; c.drawImage(this.plain, 0, 0); c.globalAlpha = 1;
+      if (t < 1) this.paint(); else if (!this.peeking) this.plain = null;
+    } else { c.drawImage(this.colorCv, 0, 0); c.drawImage(this.lineCv, 0, 0); }
+    if (this.peeking) return;
     const k = this.cursor;
     if (k) {
       c.setTransform(d, 0, 0, d, 0, 0); c.beginPath();

@@ -32,11 +32,25 @@ const DRAW = {
   pena(c) { box(c, 3, -1, -12, METAL); poly(c, [[-7, -34], [-3, -12], [3, -12], [7, -34]], '#8a8396'); box(c, 16, -34, -150, '#38304a', 4); box(c, 16, -48, -54, '#ffd23f'); shade(c, 16, -34, -150); },
 };
 DRAW.hapusgaris = DRAW.hapus;
+// Pipet kaca. level 0..1 = seberapa penuh tabungnya oleh warna yang sudah diambil.
+DRAW.pipet = (c, k, level, squeeze) => {
+  const glass = () => { c.beginPath(); c.moveTo(-1.6, 0); c.lineTo(-3, -30); c.quadraticCurveTo(-10, -36, -10, -46); c.lineTo(-10, -118); c.lineTo(10, -118); c.lineTo(10, -46); c.quadraticCurveTo(10, -36, 3, -30); c.lineTo(1.6, 0); c.closePath(); };
+  glass(); c.fillStyle = 'rgba(255,255,255,.82)'; c.fill(); c.save(); c.clip(); c.fillStyle = k; c.fillRect(-12, -104 * level, 24, 106 * level); c.restore();
+  glass(); c.stroke(); c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.roundRect(-6.5, -110, 3.4, 60, 2); c.fill();
+  const w = 13 - 4.5 * squeeze; c.beginPath(); c.moveTo(-9, -126); c.bezierCurveTo(-w - 3, -140, -w - 3, -168, 0, -172); c.bezierCurveTo(w + 3, -168, w + 3, -140, 9, -126); c.closePath(); c.fillStyle = '#d63d44'; c.fill(); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(-w * .42, -150, 2.2, 10, 0, 0, 7); c.fill(); box(c, 26, -116, -128, '#4d4658', 3);
+};
+// Lingkaran contoh: warna yang sedang ditunjuk ujung pipet
+export function drawLoupe(c, color, x, y, touch) {
+  const r = touch ? 30 : 23, d = touch ? 76 : 50, left = x > d + r + 6, up = y > d + r + 6, u = x + (left ? -d : d) * (touch && up && left ? .55 : 1), v = y + (up && left ? -d : d);
+  c.save(); c.shadowColor = 'rgba(20,10,40,.35)'; c.shadowBlur = 10; c.shadowOffsetY = 3; c.beginPath(); c.arc(u, v, r + 5, 0, 7); c.fillStyle = '#fff'; c.fill(); c.restore();
+  c.beginPath(); c.arc(u, v, r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 1.4; c.strokeStyle = INK; c.stroke(); c.beginPath(); c.arc(u, v, r + 5, 0, 7); c.stroke();
+}
 
-export function drawPen(c, tool, color, x, y, down, k = 1) {
+export function drawPen(c, tool, color, x, y, down, k = 1, ...more) {
   const f = DRAW[tool]; if (!f) return;
   c.save(); c.translate(x, y); c.lineWidth = 1.4; c.lineJoin = 'round';
   // bayangan: menjauh saat alat terangkat, menempel saat menggores
   c.save(); c.rotate(down ? 1.02 : .95); c.translate(down ? 1 : 7, down ? 0 : -5); c.globalAlpha = down ? .2 : .13; c.fillStyle = '#140a28'; c.beginPath(); c.moveTo(0, 0); c.lineTo(-8 * k, -34 * k); c.lineTo(-7 * k, -138 * k); c.lineTo(7 * k, -138 * k); c.lineTo(8 * k, -34 * k); c.fill(); c.restore();
-  c.rotate(down ? .66 : .6); c.scale(k, k); c.strokeStyle = INK; f(c, color); c.restore();
+  c.rotate(down ? .66 : .6); c.scale(k, k); c.strokeStyle = INK; f(c, color, ...more); c.restore();
 }
