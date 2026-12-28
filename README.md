@@ -45,6 +45,10 @@ Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email 
 - `docs/js/app.js` tampilan dan alat
 - `server.js` akun, sesi, library
 
+## Proses mewarnai
+
+`docs/js/replay.js` merekam tiap langkah sebagai foto kecil (maksimal 300 per karya), memutarnya ulang, dan membuat video MP4 di peramban. Rekaman hanya ada di perangkat itu (IndexedDB `rw-proses`, batas sekitar 300 MB), tidak ikut ke akun. Pembuat MP4: `mp4-muxer` (MIT) di `docs/js/vendor`.
+
 ## Pintasan
 
 F isi, G gradasi, B marker alkohol, M marker akrilik, P pensil, W cat air, A airbrush, S blend, E hapus, L pena garis, K hapus garis, T teks, N tampilkan alat, V lihat gambar kosongnya (before), C warnai garis, I pipet, H geser. `[` `]` ukuran, X tukar warna, spasi geser, 0 paskan layar, Ctrl+Z / Ctrl+Y, Ctrl+S.

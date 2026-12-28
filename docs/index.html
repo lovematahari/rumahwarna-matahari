@@ -91,7 +91,7 @@
   <div id="stage">
     <canvas id="canvas" aria-label="Kanvas mewarnai"></canvas>
     <div id="pills"><label class="tg"><input id="lines" type="checkbox"><span>Warnai garis</span></label><label class="tg"><input id="pen" type="checkbox" checked><span>Pensil</span></label></div>
-    <button id="before" aria-pressed="false" title="Lihat gambar kosongnya (V)"><i id="before-i"></i><span>Before</span></button>
+    <div id="look"><button id="proses" title="Putar proses mewarnai" aria-label="Proses mewarnai"><i id="proses-i"></i><span>Proses</span></button><button id="before" aria-pressed="false" title="Lihat gambar kosongnya (V)"><i id="before-i"></i><span>Before</span></button></div>
     <div id="zoom"><button id="sound" class="ib" aria-label="Suara"></button><button id="zout" class="ib" aria-label="Perkecil"></button><button id="zfit" aria-label="Paskan ke layar">100%</button><button id="zin" class="ib" aria-label="Perbesar"></button></div>
     <div id="shapes" hidden>
       <div id="sh-list" role="group" aria-label="Bentuk garis"></div>
@@ -190,6 +190,21 @@
   <label class="tg"><input id="s-fx" type="checkbox"><span id="s-fxname">Suara saat mewarnai</span></label>
   <label class="sl">Keras suara <output id="s-out"></output><input id="s-vol" type="range" min="5" max="100"></label>
   <button class="btn main">Selesai</button>
+  <button type="button" class="ib x" data-close aria-label="Tutup"></button>
+</form></dialog>
+<dialog id="d-rep"><form method="dialog">
+  <h2>Proses mewarnai</h2>
+  <div id="rp-main">
+    <canvas id="rp" aria-label="Putaran proses mewarnai"></canvas>
+    <div class="rp-bar"><button type="button" id="rp-play" class="ib"></button><input id="rp-seek" type="range" min="0" max="1000" value="0" aria-label="Posisi putaran"></div>
+    <p id="rp-info"></p>
+    <div class="seg three" role="radiogroup" aria-label="Lama video"><label><input type="radio" name="rlen" value="10"><span>Singkat</span></label><label><input type="radio" name="rlen" value="20"><span>Sedang</span></label><label><input type="radio" name="rlen" value="40"><span>Panjang</span></label></div>
+    <div class="seg" role="radiogroup" aria-label="Bentuk video"><label><input type="radio" name="rshape" value="gambar"><span>Sesuai gambar</span></label><label><input type="radio" name="rshape" value="tegak"><span>Tegak (TikTok)</span></label></div>
+    <button type="button" class="btn main" id="rp-get">Unduh video</button><button type="button" class="btn" id="rp-share" hidden>Bagikan</button>
+    <p id="rp-err" role="status"></p>
+  </div>
+  <p id="rp-none" hidden>Belum ada langkah yang terekam. Warnai dulu sedikit, lalu buka lagi.</p>
+  <div id="rp-rec"><label class="tg"><input id="rp-on" type="checkbox"><span>Rekam proses saat mewarnai</span></label></div>
   <button type="button" class="ib x" data-close aria-label="Tutup"></button>
 </form></dialog>
 <dialog id="d-ref"><form method="dialog"><h2>Contoh warna</h2><img id="ref-img" alt="Contoh sketsa yang sudah diwarnai"><button type="button" class="ib x" data-close aria-label="Tutup"></button></form></dialog>

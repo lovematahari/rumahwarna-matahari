@@ -124,11 +124,11 @@ export class Engine {
     this.guard = true; this.pigment = true; this.gap = 0;
     this.undoStack = []; this.redoStack = [];
     this.onchange = () => {}; this.onview = () => {}; this.onfull = () => {}; this.grown = null; this.needFit = false;
-    this.cursor = null; this.w = 0; this.peeking = false; this.peek = 0;
+    this.cursor = null; this.w = 0; this.peeking = false; this.peek = 0; this.depth = this.ox = this.oy = 0;      // depth: jumlah langkah; ox, oy: pergeseran titik nol sejak dibuka
   }
 
   load({ w, h, ink, px, tint, gap = 0 }) {
-    this.peeking = false; this.peek = 0; this.plain = null;
+    this.peeking = false; this.peek = 0; this.plain = null; this.depth = this.ox = this.oy = 0;
     this.w = w; this.h = h; this.gap = gap;
     this.ink = ink || new Uint8Array(w * h);
     const layer = a => ({ px: a, base: a.slice() });
@@ -173,7 +173,7 @@ export class Engine {
     return [g.l, g.t];
   }
   extend({ l, t, r, b }, sign = 1) {      // sign -1 = kembalikan ke ukuran sebelumnya
-    l *= sign; t *= sign; r *= sign; b *= sign;
+    l *= sign; t *= sign; r *= sign; b *= sign; this.ox += l; this.oy += t;
     const { w, h } = this, W = w + l + r, H = h + t + b, xs = Math.max(0, -l), xe = Math.min(w, w + r), ys = Math.max(0, -t), ye = Math.min(h, h + b);
     const re = (a, n) => { const o = new a.constructor(W * H * n); for (let y = ys; y < ye; y++) o.set(a.subarray((y * w + xs) * n, (y * w + xe) * n), ((y + t) * W + xs + l) * n); return o; };
     for (const k of [this.color, this.tint]) { k.px = re(k.px, 4); k.base = re(k.base, 4); }
@@ -605,13 +605,13 @@ export class Engine {
       patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
     }
     if (line) this.inkChanged();
-    const e = { b, kind, patch, grow: this.grown, more }; this.undoStack.push(e); this.grown = null; this.undoBytes += bytes(e); this.redoStack = [];
+    const e = { b, kind, patch, grow: this.grown, more }; this.undoStack.push(e); this.depth++; this.grown = null; this.undoBytes += bytes(e); this.redoStack = [];
     while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= bytes(this.undoStack.shift());
     this.onchange(true);
   }
   swap(from, to) {
     if (this.st || this.lifted) return; const e = from.pop(); if (!e) return;
-    const { b, kind, patch, grow, more } = e, back = from === this.undoStack; if (grow && !back) this.extend(grow);
+    const { b, kind, patch, grow, more } = e, back = from === this.undoStack; this.depth += back ? -1 : 1; if (grow && !back) this.extend(grow);
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
     const inv = new Uint8Array(patch.length);
     for (let y = 0; y < bh; y++) {

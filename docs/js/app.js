@@ -5,11 +5,13 @@ import { store } from './store.js';
 import { drawPen, drawLoupe } from './pens.js';
 import { createSound, SONGS, NATURE } from './sound.js';
 import { createGame } from './game.js';
+import { createRecorder, createPlayer, recorded, loadSteps, forget } from './replay.js';
 import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles, bounds, moveShape, pickShape } from './shapes.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const ICON = {
+  putar: 'M8 4.5l11 7.5-11 7.5z', jeda: 'M8.5 5v14M15.5 5v14',
   awal: 'M4 4h16v16H4zM12 4v16M15 8h2M15 12h2M15 16h2',
   suara: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11', senyap: 'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5',
   back: 'M15 5l-7 7 7 7', mata: 'M2 12c5-9 15-9 20 0c-5 9-15 9-20 0zM12 9a3 3 0 100 6 3 3 0 000-6z', matatutup: 'M2 12c5-9 15-9 20 0c-5 9-15 9-20 0zM12 9a3 3 0 100 6 3 3 0 000-6zM4 20L20 4', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', x: 'M6 6l12 12M18 6L6 18', swap: 'M4 8h15l-4-4M20 16H5l4 4',
@@ -17,7 +19,7 @@ const ICON = {
   hapus: 'M8 20l-5-5L14 4l7 7-9 9zM9 9l7 7M8 20h13', pena: 'M4 20c3-9 6-2 9-9 2-5 4-7 7-7M3 20h2', hapusgaris: 'M3 18c4-6 6 2 9-3M13 13l5-5 4 4-5 5h-3l-2-2z', pipet: 'M13 6l5 5M10 9l6 6M4 20l1-4 8-8 3 3-8 8zM16 8l3-3', teks: 'M5 7V4h14v3M12 4v16M9 20h6', geser: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"${n === 'menu' ? ' stroke-width="4"' : ''}/></svg>`;
-for (const [id, n] of Object.entries({ back: 'back', undo: 'undo', redo: 'redo', menu: 'menu', zin: 'plus', zout: 'minus', cswap: 'swap', 'before-i': 'awal', cclose: 'x' })) $(id).innerHTML = icon(n);
+for (const [id, n] of Object.entries({ back: 'back', undo: 'undo', redo: 'redo', menu: 'menu', zin: 'plus', zout: 'minus', cswap: 'swap', 'before-i': 'awal', 'proses-i': 'putar', cclose: 'x' })) $(id).innerHTML = icon(n);
 document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = icon('x'); b.onclick = () => b.closest('dialog').close(''); });
 
 const mem = { get(k, d) { try { return JSON.parse(localStorage.getItem('rw-' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rw-' + k, JSON.stringify(v)); } catch { /* penyimpanan peramban dimatikan */ } } };
@@ -129,7 +131,7 @@ async function refresh() {
     return;
   }
   note.textContent = 'Memuat karyamu…';
-  let works; try { works = await store.list(); } catch (e) { note.textContent = 'Library gagal dimuat. ' + e.message; return; }
+  const films = await recorded(); let works; try { works = await store.list(); } catch (e) { note.textContent = 'Library gagal dimuat. ' + e.message; return; }
   note.textContent = works.length ? `${works.length} karya tersimpan. Ketuk untuk melanjutkan.` : 'Belum ada karya. Pilih satu sketsa di bawah, hasilnya tersimpan otomatis di sini.';
   grid.replaceChildren(...works.map(w => {
     const open = el('button', { className: 'open' }, el('span', { className: 'pic' }, el('img', { alt: '', src: w.thumb, loading: 'lazy' })), el('b', { textContent: w.title }), el('small', { textContent: when(w.updated) }));
@@ -137,7 +139,7 @@ async function refresh() {
     const del = el('button', { textContent: 'Hapus' });
     del.onclick = async () => {
       if (await ask('Hapus karya ini?', `"${w.title}" akan hilang selamanya.`, [['ya', 'Hapus', 1], ['', 'Batal']]) !== 'ya') return;
-      try { await store.remove(w.id); } catch (e) { note.textContent = e.message; return; } refresh();
+      try { await store.remove(w.id); await forget(w.id); } catch (e) { note.textContent = e.message; return; } refresh();
     };
     // Before: garisnya baru diunduh saat diminta
     const pic = open.firstChild, bef = el('button', { textContent: 'Before' }); let plain = null; bef.setAttribute('aria-pressed', false);
@@ -146,10 +148,11 @@ async function refresh() {
       if (on && !plain) { bef.disabled = true; bef.textContent = 'Memuat…'; try { plain = await plainOf(w); pic.append(plain); await new Promise(requestAnimationFrame); } catch (e) { note.textContent = 'Gambar kosongnya gagal dimuat. ' + e.message; bef.textContent = 'Before'; return; } finally { bef.disabled = false; } }
       pic.classList.toggle('awal', on); bef.setAttribute('aria-pressed', on); bef.textContent = on ? 'After' : 'Before';
     };
-    return el('div', { className: 'card' }, open, el('div', { className: 'acts' }, bef, del));
+    return el('div', { className: 'card' }, open, el('div', { className: 'acts' }, bef, ...(films.has(w.id) ? [filmBtn(w)] : []), del));
   }));
 }
 
+const filmBtn = w => { const b = el('button', { textContent: 'Proses' }); b.onclick = async () => { b.disabled = true; const s = await loadSteps(w.id); b.disabled = false; player(s, w.title); }; return b; };
 // Gambar kosong sebuah karya tersimpan: garisnya saja, warna garis dikembalikan ke hitam
 async function plainOf(w) {
   const u = await store.open(w, ['line']);
@@ -160,7 +163,7 @@ async function plainOf(w) {
 }
 
 /* ---------- membuka karya ---------- */
-const eng = new Engine($('canvas'));
+const eng = new Engine($('canvas')), rec = createRecorder(eng); rec.on = mem.get('rekam', true);
 let txt = null, shp = null, cur = null, dirty = false, saveT = 0, chain = Promise.resolve();
 const homeErr = m => ask('Tidak bisa dibuka', m, [['', 'Tutup', 1]]);
 
@@ -168,7 +171,7 @@ function openWork(meta, data, tool) {
   txt = shp = null; cur = { id: null, tpl: null, ...meta }; dirty = false; clearTimeout(saveT);
   $('home').hidden = true; $('editor').hidden = false; sound.active('editor'); soundUI(); $('title').value = cur.title; $('m-ref').hidden = !cur.tpl; $('status').textContent = '';
   eng.vw = 0; eng.load(data); $('lines').checked = false; eng.resize(); $('gap').value = eng.gap; $('gap-out').textContent = eng.gap; setTool(tool || (TOOLS[state.tool]?.line ? 'isi' : state.tool));
-  setTimeout(() => eng.labels(), 60);
+  rec.begin(cur.id); setTimeout(() => eng.labels(), 60);
 }
 async function openTemplate(t) {
   const im = await loadImage(templateURL(t, false));
@@ -209,7 +212,7 @@ addEventListener('drop', e => { e.preventDefault(); if (!$('home').hidden) start
 /* ---------- simpan ---------- */
 eng.onchange = edited => {
   $('undo').disabled = !txt && !shp && !eng.undoStack.length; $('redo').disabled = !eng.redoStack.length;
-  setBefore(false); if (!edited) return; markDirty();
+  setBefore(false); if (!edited) return; rec.edited(); markDirty();
 };
 function markDirty() {
   dirty = true; if (store.offline || !store.user || !store.canSave) return;
@@ -223,7 +226,7 @@ function save(auto) {
     dirty = false; $('status').textContent = 'Menyimpan…';
     const m = { title: $('title').value.trim() || 'Tanpa judul', w: eng.w, h: eng.h, gap: eng.gap };
     try {
-      work.id = await store.save(work.id, m, await eng.export());
+      const upTo = rec.mark(); work.id = await store.save(work.id, m, await eng.export()); if (work === cur) await rec.save(work.id, upTo);
       if (work === cur) $('status').textContent = dirty ? 'Belum tersimpan' : 'Tersimpan'; if (!auto) toast('Tersimpan di library kamu'); return true;
     } catch (e) {
       if (work === cur) { dirty = true; $('status').textContent = 'Gagal menyimpan'; }
@@ -463,6 +466,11 @@ function used(c) { if (state.recent[0] === c) return; state.recent = [c, ...stat
 const panel = o => { $('panel').classList.toggle('open', o); $('chip').setAttribute('aria-expanded', $('panel').classList.contains('open')); };
 $('chip').onclick = () => panel(); $('cclose').onclick = () => panel(false);
 
+/* ---------- proses mewarnai ---------- */
+const player = createPlayer({ $, icon, mem, download: (n, b) => store.download(n, b) });
+$('proses').onclick = async () => { placeText(); placeShape(); setBefore(false); const work = cur, s = await rec.steps(); if (work === cur && !$('d-rep').open) player(s, $('title').value.trim() || 'Karyaku', true); };
+$('rp-on').checked = rec.on; $('rp-on').onchange = e => { rec.on = e.target.checked; mem.set('rekam', rec.on); };
+
 /* ---------- gambar awal (before) ---------- */
 const calmUI = matchMedia('(prefers-reduced-motion: reduce)');
 let backT = -1e4, tap2 = null;
@@ -493,7 +501,7 @@ const two = () => { const [a, b] = [...pts.values()]; return { x: (a[0] + b[0]) 
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); document.activeElement?.blur(); panel(false); cv.setPointerCapture(e.pointerId); const p = pos(e); pts.set(e.pointerId, p);
   $('toast').classList.remove('on'); if (e.pointerType === 'pen') penSeen = true;
-  if (pts.size === 2) { sound.stop(); eng.cancel(); if (act?.made) dropShape(); act = null; eng.cursor = null; pinch = two(); return; } if (pts.size > 2) return;
+  if (pts.size === 2) { sound.stop(); eng.cancel(); rec.trim(); if (act?.made) dropShape(); act = null; eng.cursor = null; pinch = two(); return; } if (pts.size > 2) return;
   if (eng.peeking) { act = { k: 'pan', p, back: true }; return; } if (e.timeStamp - backT < 400) return;      // ketukan kedua saat kembali jangan ikut mewarnai
   const t = state.tool, [x, y] = eng.toDoc(...p);
   if (t === 'geser' || space || e.button === 1 || (penSeen && e.pointerType === 'touch')) { act = { k: 'pan', p, tap: t === 'geser' && !space && !e.button && [x, y] }; return; }
@@ -521,7 +529,7 @@ cv.addEventListener('pointermove', e => {
     else if (act.k === 'ubah') dragShape(shp, act.id, act.from, ...eng.toDoc(...p));
     else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); [act.x, act.y] = eng.toDoc(...act.p); act.made = true; } if (!act.snd) { act.snd = true; sound.start('pena'); } noisy(e, p, prev); shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
     else if (act.k === 'gradasi') { eng.cursor = { x: act.p[0], y: act.p[1], to: p }; eng.paint(); return; }
-    else if (act.k === 'draw') { noisy(e, p, prev); const all = e.getCoalescedEvents?.() || []; for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); }
+    else if (act.k === 'draw') { noisy(e, p, prev); const all = e.getCoalescedEvents?.() || []; for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); rec.mid(); }
   }
   ring(p, e);
 });
@@ -538,8 +546,8 @@ const up2 = (e, cancelled) => {
     shapeUI();
   }
   if (cancelled) {
-    if (a.made) dropShape(); eng.cancel(); return; }
-  if (a.k === 'draw') eng.end();
+    if (a.made) dropShape(); eng.cancel(); rec.trim(); return; }
+  if (a.k === 'draw') { eng.end(); rec.trim(); }
   const far = a.p && Math.hypot(p[0] - a.p[0], p[1] - a.p[1]);
   if (a.k === 'isi' && far < 24 && !cancelled) {
     if (doubleTap(e, a.p, a)) return; if (eng.fill(a.x, a.y, hexRGB(state.a))) { used(state.a); sound.hit('isi'); if (tap2) tap2.filled = true; }
