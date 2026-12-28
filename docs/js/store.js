@@ -52,19 +52,25 @@ function supabaseStore({ url, key }) {
   const files = (id, ver) => Object.keys(PARTS).map(k => file(id, ver, k));
   const drop = prefixes => call(`/storage/v1/object/${B}`, { method: 'DELETE', json: { prefixes } }).catch(() => {});
   const row = async id => (await (await call(`/rest/v1/works?id=eq.${id}&select=ver`)).json())[0];
+  // Status akun: 'aktif', 'menunggu' persetujuan admin, atau 'blokir'. Tabelnya belum dipasang = semua akun aktif seperti dulu.
+  async function check() {
+    if (!ses) { S.status = ''; S.admin = false; S.canSave = true; return; }
+    let m; try { m = (await (await call(`/rest/v1/members?user_id=eq.${ses.id}&select=status,admin`)).json())[0] || { status: 'menunggu' }; } catch (e) { if (e.status !== 404) throw e; m = { status: 'aktif' }; }
+    S.status = m.status; S.canSave = m.status === 'aktif'; S.admin = S.canSave && !!m.admin;
+  }
   const S = {
-    mode: 'supabase', user: null, canSave: true, delay: 6000,
+    mode: 'supabase', user: null, canSave: true, status: '', admin: false, check, delay: 6000,
     async init() {
       ses = read(); if (!ses) return; S.user = { name: ses.name, email: ses.email };
-      try { await token(); } catch (e) { if (e.status !== 401) throw e; S.user = null; }
+      try { await token(); await check(); } catch (e) { if (e.status !== 401) throw e; S.user = null; }
     },
     async register(v) {
       const email = v.email.trim(), j = await auth('signup', { email, password: v.password, data: { name: v.name.trim().slice(0, 40) || email.split('@')[0] } });
       if (!j.access_token) throw fail('Akun dibuat. Buka email konfirmasi, lalu masuk.', 0);
-      accept(j);
+      accept(j); await check();
     },
-    async login(v) { accept(await auth('token?grant_type=password', { email: v.email.trim(), password: v.password })); },
-    async logout() { const t = ses?.access; keep(null); S.user = null; if (t) await auth('logout?scope=local', {}, t).catch(() => {}); },
+    async login(v) { accept(await auth('token?grant_type=password', { email: v.email.trim(), password: v.password })); await check(); },
+    async logout() { const t = ses?.access; keep(null); S.user = null; await check(); if (t) await auth('logout?scope=local', {}, t).catch(() => {}); },
     async list() {
       const works = await (await call('/rest/v1/works?select=id,title,w,h,gap,ver,updated&order=updated.desc')).json(); if (!works.length) return [];
       const signed = await (await call(`/storage/v1/object/sign/${B}`, { method: 'POST', json: { expiresIn: 3600, paths: works.map(w => file(w.id, w.ver, 'thumb')) } })).json();
@@ -89,6 +95,10 @@ function supabaseStore({ url, key }) {
     // Poin game ikut data akun, jadi tidak perlu tabel baru
     async getGame() { return (await (await call('/auth/v1/user')).json()).user_metadata?.game; },
     setGame: game => call('/auth/v1/user', { method: 'PUT', json: { data: { game } } }),
+    // Halaman admin
+    members: async () => (await call('/rest/v1/rpc/admin_users', { method: 'POST', json: {} })).json(),
+    setMember: (target, new_status) => call('/rest/v1/rpc/admin_set', { method: 'POST', json: { target, new_status } }),
+    waiting: async () => (await (await call('/rest/v1/members?status=eq.menunggu&select=user_id')).json()).length,
     download: saveFile,
   };
   return S;

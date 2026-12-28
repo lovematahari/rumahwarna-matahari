@@ -5,6 +5,7 @@ import { store } from './store.js';
 import { drawPen, drawLoupe } from './pens.js';
 import { createSound, SONGS, NATURE } from './sound.js';
 import { createGame } from './game.js';
+import { createAdmin } from './admin.js';
 import { createRecorder, createPlayer, recorded, loadSteps, forget } from './replay.js';
 import { SHAPES, makeShape, tracePath, hitShape, dragShape, copyShape, drawHandles, bounds, moveShape, pickShape } from './shapes.js';
 
@@ -73,7 +74,11 @@ $('d-auth').querySelector('form').onsubmit = async e => {
   try { await store[signup ? 'register' : 'login']({ name: $('au-name').value, email: $('au-email').value, password: $('au-pass').value }); $('au-pass').value = ''; $('d-auth').close('ok'); }
   catch (x) { $('auth-err').textContent = x.message; } finally { $('auth-go').disabled = false; }
 };
-async function signIn(asNew) { authMode(!!asNew); peekPass(false); await show($('d-auth')); if (store.user) refresh(); return !!store.user; }
+async function signIn(asNew) { authMode(!!asNew); peekPass(false); const v = await show($('d-auth')); if (store.user) refresh(); if (v === 'ok' && store.user && store.status && !store.canSave) await tellWait(); return !!store.user; }
+// Akun yang belum disetujui tetap bisa mewarnai dan mengunduh, hanya belum bisa menyimpan
+const waitText = () => store.status === 'blokir' ? 'Akunmu tidak diizinkan menyimpan karya. Kamu tetap bisa mewarnai dan mengunduh hasilnya.' : 'Akunmu sedang menunggu persetujuan admin. Sambil menunggu, kamu tetap bisa mewarnai dan mengunduh hasilnya.';
+const tellWait = () => ask(store.status === 'blokir' ? 'Akun belum bisa dipakai' : 'Pendaftaranmu diterima', waitText() + (store.status === 'blokir' || $('editor').hidden ? '' : ' Unduh PNG lewat menu titik tiga supaya gambar ini tidak hilang.'), [['', 'Mengerti', 1]]);
+const recheck = async () => { try { await store.check?.(); } catch (e) { toast(e.message); } return store.canSave; };
 $('account').onclick = async () => {
   if (!store.user) return signIn();
   if (store.mode !== 'claude' && await ask('Keluar dari akun?', `Kamu masuk sebagai ${store.user.name} (${store.user.email}).`, [['ya', 'Keluar', 1], ['', 'Batal']]) === 'ya') { await store.logout().catch(() => {}); refresh(); }
@@ -121,14 +126,18 @@ $('cats').append(...CATS.map(([id, name, note, set]) => {
 $('go-doll').onclick = () => openTemplate(doll);
 /* ---------- halaman game ---------- */
 // Punya alamat sendiri (#campur-warna), jadi bisa dibagikan dan tombol kembali peramban ikut jalan.
-const game = createGame({ $, el, mem, store, sound }), GAME = '#campur-warna', title0 = document.title;
+const game = createGame({ $, el, mem, store, sound }), GAME = '#campur-warna', ADMIN = '#admin', title0 = document.title;
+const badge = n => { $('ad-badge').textContent = n > 99 ? '99+' : n; $('ad-badge').hidden = !n; $('go-admin').setAttribute('aria-label', n ? `Admin, ${n} menunggu persetujuan` : 'Admin'); };
+const admin = createAdmin({ $, el, store, ask, toast, changed: badge });
 function route() {
-  if (cur) return; const on = location.hash === GAME; if (on === !$('game').hidden) return;
-  $('home').hidden = on; $('game').hidden = !on; document.title = on ? 'Game campur warna - ' + title0 : title0; sound.active(on && 'game'); soundUI(); if (!on) game.stop(); if (on) scrollTo(0, 0); else scrollTo(0, homeY);
+  if (cur) return; const on = location.hash === GAME, adm = location.hash === ADMIN; if (on === !$('game').hidden && adm === !$('admin').hidden) return;
+  const played = !$('game').hidden; $('home').hidden = on || adm; $('game').hidden = !on; $('admin').hidden = !adm; document.title = (on ? 'Game campur warna - ' : adm ? 'Kelola akun - ' : '') + title0;
+  sound.active(on && 'game'); soundUI(); if (!on && played) game.stop(); if (adm) ready.then(() => admin.load()); if (on || adm) scrollTo(0, 0); else scrollTo(0, homeY);
 }
-let homeY = 0; $('g-back').innerHTML = $('back').innerHTML;
-$('go-game').onclick = () => { homeY = scrollY; history.pushState({ game: 1 }, '', GAME); route(); };
-$('g-back').onclick = () => { if (history.state?.game) history.back(); else { history.replaceState(null, '', location.pathname + location.search); route(); } };
+let homeY = 0; $('g-back').innerHTML = $('ad-back').innerHTML = $('back').innerHTML;
+const goTo = hash => { homeY = scrollY; history.pushState({ game: 1 }, '', hash); route(); };
+$('go-game').onclick = () => goTo(GAME); $('go-admin').onclick = () => goTo(ADMIN);
+$('g-back').onclick = $('ad-back').onclick = () => { if (history.state?.game) history.back(); else { history.replaceState(null, '', location.pathname + location.search); route(); } };
 addEventListener('popstate', route); addEventListener('hashchange', route);
 $('go-upload').onclick = () => $('file').click();
 $('go-draw').onclick = async () => { const v = await show($('d-new')); if (v) { const [w, h] = v.split('x').map(Number); openWork({ title: 'Gambarku' }, { w, h, gap: 2 }, 'pena'); } };
@@ -138,8 +147,13 @@ async function refresh() {
   await ready; game.sync();
   $('account').hidden = store.mode === 'claude' && !store.user;
   $('account').textContent = store.user ? store.user.name : 'Masuk'; $('account').disabled = store.mode === 'claude'; $('account').style.cursor = store.mode === 'claude' ? 'default' : '';
+  $('go-admin').hidden = !store.admin; if (store.admin) store.waiting().then(badge, () => {}); if (!$('admin').hidden) admin.load();
   const note = $('lib-note'), grid = $('lib-grid'); grid.replaceChildren();
   if (store.offline) { note.textContent = 'Server penyimpanan tidak tersambung. Kamu tetap bisa mewarnai dan mengunduh hasilnya.'; return; }
+  if (store.user && !store.canSave && store.status) {
+    note.textContent = waitText(); if (store.status !== 'menunggu') return;
+    const b = el('button', { className: 'btn', textContent: 'Cek lagi', style: 'justify-self:start' }); b.onclick = async () => { b.disabled = true; if (await recheck()) toast('Akunmu sudah disetujui. Selamat mewarnai!'); else if (store.status === 'menunggu') toast('Masih menunggu persetujuan'); refresh(); }; grid.append(b); return;
+  }
   if (!store.user || !store.canSave) {
     note.textContent = store.mode === 'claude' ? 'Library hanya bisa dipakai pemilik halaman ini. Kamu tetap bisa mewarnai.' : 'Masuk atau daftar supaya karyamu tersimpan dan bisa dilanjutkan dari perangkat mana pun.';
     if (store.mode !== 'claude') { const b = el('button', { className: 'btn main', textContent: 'Buat akun', style: 'justify-self:start' }); b.onclick = () => signIn(true); grid.append(b); }
@@ -245,7 +259,7 @@ function save(auto) {
       if (work === cur) $('status').textContent = dirty ? 'Belum tersimpan' : 'Tersimpan'; if (!auto) toast('Tersimpan di library kamu'); return true;
     } catch (e) {
       if (work === cur) { dirty = true; $('status').textContent = 'Gagal menyimpan'; }
-      if (e.status === 401) { store.user = null; toast('Sesi habis. Tekan Simpan untuk masuk lagi.'); } else toast(e.message); return false;
+      if (e.status === 401) { store.user = null; toast('Sesi habis. Tekan Simpan untuk masuk lagi.'); } else if (store.status && !await recheck()) { $('status').textContent = ''; toast(waitText()); } else toast(e.message); return false;
     }
   });
 }
@@ -254,6 +268,7 @@ async function saveNow() {
   await ready;
   if (store.offline) { toast('Server tidak tersambung. Unduh PNG lewat menu titik tiga.'); return false; }
   if (!store.user && store.mode !== 'claude' && !await signIn(true)) return false;
+  if (store.status && !store.canSave && !await recheck()) { toast(waitText()); return false; }
   if (!store.canSave) { toast('Di tampilan ini karya belum bisa disimpan. Unduh PNG lewat menu titik tiga.'); return false; }
   return save(false);
 }

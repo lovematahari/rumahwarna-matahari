@@ -18,6 +18,7 @@
   <canvas id="house" role="img" aria-label="Rumah boneka 3D dan alat gambar yang melayang. Ketuk rumahnya untuk mewarnai, tarik untuk memutar"></canvas>
   <header class="band top">
     <strong class="logo"><img src="logo.svg" alt="" width="52" height="55">rumahwarna-matahari</strong>
+    <button id="go-admin" class="btn" hidden>Admin<b id="ad-badge" hidden></b></button>
     <button id="account" class="btn quiet">Masuk</button>
     <claude-share></claude-share>
   </header>
@@ -52,6 +53,25 @@
       <div id="gone" hidden><p id="gone-t"></p><button id="gone-b" class="btn">Kembalikan semua</button></div>
     </section>
     <section class="band bye" id="bye"><h2>Happy Coloring!</h2><p>Aduk bola catnya, atau klik untuk meledakkannya.</p></section>
+  </main>
+</div>
+
+<div id="admin" hidden>
+  <header class="g-bar">
+    <button id="ad-back" class="ib" aria-label="Kembali ke beranda"></button>
+    <h1>Kelola akun</h1>
+  </header>
+  <main>
+    <div id="ad-body" hidden>
+      <div class="seg three" role="radiogroup" aria-label="Status akun">
+        <label><input type="radio" name="ad" id="ad-t-menunggu" checked><span>Menunggu <i id="ad-n-menunggu">0</i></span></label>
+        <label><input type="radio" name="ad" id="ad-t-aktif"><span>Aktif <i id="ad-n-aktif">0</i></span></label>
+        <label><input type="radio" name="ad" id="ad-t-blokir"><span>Diblokir <i id="ad-n-blokir">0</i></span></label>
+      </div>
+      <div class="ad-tools"><input id="ad-find" type="search" placeholder="Cari nama atau email" aria-label="Cari nama atau email"><button id="ad-again" class="btn">Muat ulang</button></div>
+      <ul id="ad-list"></ul>
+    </div>
+    <p id="ad-note" role="status"></p>
   </main>
 </div>
 

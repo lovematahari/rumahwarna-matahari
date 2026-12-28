@@ -9,6 +9,18 @@ Web mewarnai digital: jaga garis, blend, gradasi, zoom, upload gambar, gambar se
 3. Isi `docs/js/config.js` dengan Project URL dan publishable key. Jangan pernah memakai secret atau service_role key.
 4. GitHub: Settings, Pages, Deploy from a branch, `main`, folder `/docs`.
 
+### Persetujuan akun dan admin
+
+Pendaftar baru masuk daftar tunggu dan belum bisa menyimpan karya sampai disetujui di halaman `#admin`. Pasang dengan menjalankan ulang `supabase.sql` (akun lama tetap aktif). Lalu jadikan akunmu admin: daftar dulu di web, kemudian jalankan ini di SQL Editor dengan emailmu.
+
+```sql
+update public.members set admin = true, status = 'aktif'
+where user_id = (select id from auth.users where lower(email) = lower('EMAIL-KAMU'))
+returning 'berhasil jadi admin' as hasil;
+```
+
+Mencabutnya: ganti `admin = true` dengan `admin = false`. Izinnya dijaga aturan database, bukan tampilan. Mewarnai dan mengunduh tetap terbuka tanpa akun. `server.js` belum punya daftar tunggu.
+
 Kalau `config.js` kosong, aplikasi memakai `server.js` di bawah ini.
 
 ## Menjalankan server sendiri
