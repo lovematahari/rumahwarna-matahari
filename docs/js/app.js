@@ -88,21 +88,36 @@ const peek = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecti
 const tplCard = t => {
   const pic = el('span', { className: 'pic' }), b = el('button', { className: 'open' }, pic, el('b', { textContent: t.name }), el('small', { textContent: t.note }));
   peek.observe(Object.assign(b, { draw: () => pic.append(el('img', { alt: '', src: templateURL(t, false) }), el('img', { alt: '', className: 'c', src: templateURL(t, true) })) }));
-  b.onclick = () => openTemplate(t); return el('div', { className: 'card' }, b);
+  b.onclick = () => openTemplate(t); const del = el('button', { textContent: 'Hapus' }); del.setAttribute('aria-label', 'Hapus sketsa ' + t.name);
+  del.onclick = async () => {
+    if (await ask('Hapus sketsa ini?', `"${t.name}" tidak akan tampil lagi di perangkat ini. Karya yang sudah kamu simpan tetap aman.`, [['ya', 'Hapus', 1], ['', 'Batal']]) !== 'ya') return;
+    away.add(t.id); mem.set('buang', [...away]); tidy();
+  };
+  const c = el('div', { className: 'card' }, b, el('div', { className: 'acts' }, del)); c.dataset.id = t.id; return c;
 };
+// Sketsa yang dihapus hanya disembunyikan di perangkat ini, jadi masih bisa dikembalikan
+const away = new Set(mem.get('buang', []).filter(id => TEMPLATES.some(t => t.id === id))), left = list => list.filter(t => !away.has(t.id));
+function tidy() {
+  for (const d of document.querySelectorAll('.cat')) {
+    const n = left(d.list).length; d.hidden = !n; d.querySelector('small').textContent = `${n} gambar. ${d.note}`; for (const c of d.querySelectorAll('.card')) c.hidden = away.has(c.dataset.id); d.pics();
+  }
+  $('gone').hidden = !away.size; $('gone-t').textContent = `${away.size} sketsa dihapus: ${TEMPLATES.filter(t => away.has(t.id)).map(t => t.name).join(', ')}.`;
+}
+$('gone-b').onclick = () => { away.clear(); mem.set('buang', []); tidy(); };
 // kategori sketsa: hanya satu yang terbuka, dan yang terakhir dibuka diingat
 const CATS = [['cozy', 'Cozy', 'Garis luwes, hewan lucu, penuh detail kecil', 'cozy'], ['cerita', 'Bunga, pesta, dan Temanggung', 'Toko bunga, lili, Pride, dan Temanggung', 'cerita'], ['pojok', 'Little corner', 'Pojok kecil dengan bidang yang besar', 'pojok'], ['dunia', 'Jalan-jalan', 'Tempat dan suasana nyata', 'dunia'], ['klasik', 'Sketsa klasik', 'Rumah boneka, mandala, dan lainnya', undefined]];
 $('cats').append(...CATS.map(([id, name, note, set]) => {
   const list = TEMPLATES.filter(t => t.set === set), thumbs = el('span', { className: 'thumbs' });
-  peek.observe(Object.assign(thumbs, { draw: () => thumbs.append(...list.slice(0, 3).map(t => el('img', { alt: '', src: templateURL(t, true) }))) }));
+  let shown = null; const pics = () => { if (!shown) return; const l = left(list).slice(0, 3), k = l.map(t => t.id).join(); if (k !== shown) { shown = k; thumbs.replaceChildren(...l.map(t => el('img', { alt: '', src: templateURL(t, true) }))); } };
+  peek.observe(Object.assign(thumbs, { draw: () => { shown = '-'; pics(); } }));
   const d = el('details', { className: 'cat', id: 'cat-' + id, open: mem.get('cat', '') === id }, el('summary', {}, thumbs, el('span', { className: 'ct' }, el('b', { textContent: name }), el('small', { textContent: `${list.length} gambar. ${note}` })), el('span', { className: 'chev' })), el('div', { className: 'grid', id: 'tpl-' + id }));
-  d.lastChild.append(...list.map(tplCard));
+  Object.assign(d, { list, note, pics }); d.lastChild.append(...list.map(tplCard));
   d.firstChild.onclick = e => {
     e.preventDefault(); const on = !d.open; for (const o of document.querySelectorAll('.cat')) o.open = on && o === d;
     mem.set('cat', on ? id : ''); if (d.getBoundingClientRect().top < 0) d.scrollIntoView({ block: 'start' });
   };
   return d;
-}));
+})); tidy();
 $('go-doll').onclick = () => openTemplate(doll);
 /* ---------- halaman game ---------- */
 // Punya alamat sendiri (#campur-warna), jadi bisa dibagikan dan tombol kembali peramban ikut jalan.
