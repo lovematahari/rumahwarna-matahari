@@ -152,7 +152,7 @@ async function refresh() {
   }));
 }
 
-const filmBtn = w => { const b = el('button', { textContent: 'Proses' }); b.onclick = async () => { b.disabled = true; const s = await loadSteps(w.id); b.disabled = false; player(s, w.title); }; return b; };
+const filmBtn = w => { const b = el('button', { className: 'film', innerHTML: icon('putar'), title: 'Putar proses mewarnai' }); b.setAttribute('aria-label', 'Proses mewarnai'); b.onclick = async () => { b.disabled = true; const s = await loadSteps(w.id); b.disabled = false; player(s, w.title); }; return b; };
 // Gambar kosong sebuah karya tersimpan: garisnya saja, warna garis dikembalikan ke hitam
 async function plainOf(w) {
   const u = await store.open(w, ['line']);

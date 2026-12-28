@@ -147,6 +147,7 @@ dialog form{display:grid;gap:14px;position:relative}dialog h2{font-size:25px;pad
 @media(max-width:600px){#g-pots{grid-template-columns:repeat(3,minmax(0,1fr))}.g-bar dl{order:9;width:100%;justify-content:space-around}#g-res{grid-template-columns:minmax(0,1fr);padding:18px}#g-pair{aspect-ratio:1.9}.g-act .btn{flex:1 1 40%}}
 
 #rp-main{display:grid;gap:12px}#rp-main[hidden]{display:none}#rp{display:block;margin:0 auto;max-width:100%;max-height:min(46dvh,420px);border-radius:12px}.rp-bar{display:flex;align-items:center;gap:8px}.rp-bar input{flex:1;min-width:0}#rp-info,#rp-err{margin:0;font-size:14px;color:var(--dim);text-align:center}#rp-err:empty{display:none}.seg.three{grid-template-columns:repeat(3,1fr)}#rp-get{font-variant-numeric:tabular-nums}
-@media(max-width:520px){#proses span{display:none}#proses{padding:0 11px}.card .acts{flex-wrap:wrap}}
+@media(max-width:520px){.card .acts{flex-wrap:wrap}}
 #d-rep .rp-song{display:flex;align-items:center;gap:12px}.rp-song select{flex:1;min-width:0;min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:inherit;padding:0 12px;font:inherit;font-weight:600;font-size:16px}
 @media(max-width:520px),(max-height:760px){#d-rep{padding:18px 20px}#d-rep form,#rp-main{gap:8px}#rp{max-height:min(27dvh,300px)}#d-rep .seg span{min-height:38px}}
+#look #proses{padding:0 11px}.card .acts .film{display:grid;place-items:center;min-width:44px}
