@@ -282,7 +282,7 @@ function setTool(t) {
   for (const b of $('tools').querySelectorAll('button')) { const on = b.dataset.t === t; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line || eng.lineMode; textUI(); shapeUI(); $('tip').hidden = !!T || !!txt; $('tip').textContent = eng.lineMode && LINETIP[t] || TIP[t] || '';
   if (T) { const c = cfg(); $('size').value = fromSize(c.size); $('op').value = c.op; $('op-name').textContent = t === 'blend' ? 'Kekuatan' : 'Kepekatan'; outs(); }
-  $('canvas').className = t === 'geser' ? 'hand' : T || t === 'pipet' ? '' : 'aim'; eng.cursor = null; eng.paint();
+  $('canvas').className = t === 'geser' ? 'hand' : T || t === 'pipet' || (t === 'isi' && $('pen').checked) ? '' : 'aim'; eng.cursor = null; eng.paint();
 }
 const outs = () => { const c = cfg(); $('size-out').textContent = c.size < 10 ? c.size.toFixed(1) : Math.round(c.size); $('op-out').textContent = c.op + '%'; };
 $('size').oninput = e => { cfg().size = toSize(+e.target.value); outs(); mem.set('sets', state.sets); eng.cursor = { x: eng.vw / 2, y: eng.vh / 2, r: cfg().size / 2 }; eng.paint(); };
@@ -338,7 +338,7 @@ eng.ghost = () => { const q = needBox(); return q && eng.room(...q); };
 eng.onfull = () => toast('Kertasnya sudah ukuran paling besar');
 function placeText() {
   placeShape();
-  if (!txt) return; const t = txt, [mx, my] = eng.makeRoom(...needBox()); txt = null; t.x += mx; t.y += my;
+  if (!txt) return; const t = txt, [mx, my] = eng.makeRoom(...needBox()); txt = null; t.x += mx; t.y += my; rec.track('pena', state.a, t.x, t.y);
   const [w, h] = textBox(t), a = t.rot * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 4, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 4;
   // batasi ke bagian yang ada di dalam kertas
   const x0 = Math.max(0, Math.floor(t.x - W / 2)), y0 = Math.max(0, Math.floor(t.y - H / 2)), x1 = Math.min(eng.w, Math.ceil(t.x + W / 2)), y1 = Math.min(eng.h, Math.ceil(t.y + H / 2));
@@ -383,8 +383,9 @@ function liftAt(x, y, touch) {
 $('sh-no').onclick = dropShape; $('sh-ok').onclick = () => { placeShape(); sound.hit('pasang'); toast('Terpasang. Ketuk lagi bentuknya kalau mau digeser'); };
 
 /* ---------- alat yang terlihat ---------- */
-$('pen').checked = mem.get('pen', true); $('pen').onchange = e => mem.set('pen', e.target.checked);
+$('pen').checked = mem.get('pen', true); $('pen').onchange = e => { mem.set('pen', e.target.checked); if (state.tool === 'isi') setTool('isi'); };
 const penSize = () => eng.vw < 600 ? .64 : .75;      // besar gambar alat di kursor
+let pourT = -1e4;      // saat ember terakhir menuang (alat Isi)
 let dip = 0;      // saat pipet terakhir menyedot warna
 eng.overlay = c => {
   const k = eng.cursor;
@@ -397,6 +398,9 @@ eng.overlay = c => {
     const t = Math.min(1, (performance.now() - dip) / 380), z = penSize();
     if ($('pen').checked) drawPen(c, 'pipet', state[state.slot], k.x, k.y, act?.k === 'pick', z, 1 - (1 - t) ** 3, act?.k === 'pick' ? 1 - t * .6 : 0);
     if (k.hex) drawLoupe(c, k.hex, k.x, k.y, k.touch); if (t < 1) eng.paint();
+  }
+  if (k?.pail) {
+    const t = Math.min(1, (performance.now() - pourT) / 480); drawPen(c, 'isi', state.a, k.x, k.y, t < 1, penSize(), t < 1 ? Math.min(1, t * 5) * Math.min(1, (1 - t) * 4) : 0); if (t < 1) eng.paint();
   }
   if (k?.pen && $('pen').checked) drawPen(c, state.tool, state.a, k.x, k.y, act?.k === 'draw' || act?.k === 'baru', penSize());
 };
@@ -514,10 +518,10 @@ cv.addEventListener('pointerdown', e => {
     act = id ? { k: 'ubah', id, from: { s: copyShape(shp), x, y } } : { k: 'baru', x, y, p }; ring(p, e); return;
   }
   const c = cfg(), color = hexRGB(state.a);
-  if (eng.begin(t, x, y, { color, size: c.size, opacity: c.op / 100, pressure: press(e) })) { act = { k: 'draw' }; sound.start(t); if (!TOOLS[t].erase && !TOOLS[t].line && t !== 'blend') used(state.a); }
+  rec.track(t, state.a, x, y); if (eng.begin(t, x, y, { color, size: c.size, opacity: c.op / 100, pressure: press(e) })) { act = { k: 'draw' }; sound.start(t); if (!TOOLS[t].erase && !TOOLS[t].line && t !== 'blend') used(state.a); }
   ring(p, e);
 });
-const ring = (p, e) => { const T = TOOLS[state.tool], touch = e.pointerType === 'touch'; if (act?.k === 'pick' || (state.tool === 'pipet' && !act && !touch)) { const c = eng.pick(...eng.toDoc(...p)); eng.cursor = { x: p[0], y: p[1], r: 0, pick: true, touch, hex: c && rgbHex(c) }; eng.paint(); return; } eng.cursor = T && (e.pointerType !== 'touch' || act?.k === 'draw') ? { x: p[0], y: p[1], r: cfg().size / 2, pen: true } : null; eng.paint(); };
+const ring = (p, e) => { const T = TOOLS[state.tool], touch = e.pointerType === 'touch'; if (act?.k === 'pick' || (state.tool === 'pipet' && !act && !touch)) { const c = eng.pick(...eng.toDoc(...p)); eng.cursor = { x: p[0], y: p[1], r: 0, pick: true, touch, hex: c && rgbHex(c) }; eng.paint(); return; } if (state.tool === 'isi' && !touch && $('pen').checked && act?.k !== 'pan') { eng.cursor = { x: p[0], y: p[1], r: 0, pail: true }; eng.paint(); return; } eng.cursor = T && (e.pointerType !== 'touch' || act?.k === 'draw') ? { x: p[0], y: p[1], r: cfg().size / 2, pen: true } : null; eng.paint(); };
 let moveT = 0; const noisy = (e, p, q) => { sound.move(Math.hypot(p[0] - q[0], p[1] - q[1]) / Math.max(4, Math.min(60, e.timeStamp - moveT))); moveT = e.timeStamp; };
 cv.addEventListener('pointermove', e => {
   const p = pos(e); const prev = pts.get(e.pointerId); if (prev) pts.set(e.pointerId, p);
@@ -526,10 +530,10 @@ cv.addEventListener('pointermove', e => {
     if (act.k === 'pan') eng.pan(p[0] - prev[0], p[1] - prev[1]);
     else if (act.k === 'pick') pick(...eng.toDoc(...p));
     else if (act.k === 'teks') { const [x, y] = eng.toDoc(...p); txt.x = x + act.dx; txt.y = y + act.dy; }
-    else if (act.k === 'ubah') dragShape(shp, act.id, act.from, ...eng.toDoc(...p));
-    else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); [act.x, act.y] = eng.toDoc(...act.p); act.made = true; } if (!act.snd) { act.snd = true; sound.start('pena'); } noisy(e, p, prev); shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
+    else if (act.k === 'ubah') rec.track('pena', state.a, ...eng.toDoc(...p)), dragShape(shp, act.id, act.from, ...eng.toDoc(...p));
+    else if (act.k === 'baru') { if (act.made || Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 8) { if (!act.made) { placeShape(); [act.x, act.y] = eng.toDoc(...act.p); act.made = true; } if (!act.snd) { act.snd = true; sound.start('pena'); } noisy(e, p, prev); rec.track('pena', state.a, ...eng.toDoc(...p)); shp = makeShape(shape, act.x, act.y, ...eng.toDoc(...p)); } }
     else if (act.k === 'gradasi') { eng.cursor = { x: act.p[0], y: act.p[1], to: p }; eng.paint(); return; }
-    else if (act.k === 'draw') { noisy(e, p, prev); const all = e.getCoalescedEvents?.() || []; for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); rec.mid(); }
+    else if (act.k === 'draw') { noisy(e, p, prev); const all = e.getCoalescedEvents?.() || []; rec.track(state.tool, state.a, ...eng.toDoc(...p)); for (const c of all.length ? all : [e]) eng.move(...eng.toDoc(...pos(c)), press(c)); eng.flush(); rec.mid(); }
   }
   ring(p, e);
 });
@@ -550,16 +554,16 @@ const up2 = (e, cancelled) => {
   if (a.k === 'draw') { eng.end(); rec.trim(); }
   const far = a.p && Math.hypot(p[0] - a.p[0], p[1] - a.p[1]);
   if (a.k === 'isi' && far < 24 && !cancelled) {
-    if (doubleTap(e, a.p, a)) return; if (eng.fill(a.x, a.y, hexRGB(state.a))) { used(state.a); sound.hit('isi'); if (tap2) tap2.filled = true; }
+    if (doubleTap(e, a.p, a)) return; rec.trim(); rec.track('isi', state.a, a.x, a.y); if (eng.fill(a.x, a.y, hexRGB(state.a))) { used(state.a); sound.hit('isi'); if (tap2) tap2.filled = true; pourT = performance.now(); if (e.pointerType === 'touch' && $('pen').checked) { const k = eng.cursor = { x: a.p[0], y: a.p[1], r: 0, pail: true, touch: true }; setTimeout(() => { if (eng.cursor === k) { eng.cursor = null; eng.paint(); } }, 520); } }
   }
   if (a.k === 'pan' && a.tap && !cancelled && Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) < 8 && liftAt(...a.tap, e.pointerType !== 'mouse')) return;
   if (a.k === 'pan' && !cancelled && far < 8 && !e.button && doubleTap(e, a.p, a)) return;
   if (a.k === 'tulis' && far < 24) writeText(a.x, a.y);
   if (a.k === 'gradasi') {
     eng.cursor = null; const [x, y] = eng.toDoc(...p);
-    if (far < 8) toast(TIP.gradasi); else if (eng.fill(a.x, a.y, hexRGB(state.a), { x, y, color: hexRGB(state.b) })) { used(state.b); used(state.a); sound.hit('gradasi'); }
+    if (far < 8) toast(TIP.gradasi); else if (rec.trim(), rec.track('gradasi', state.a, a.x, a.y), rec.track('gradasi', state.a, x, y), eng.fill(a.x, a.y, hexRGB(state.a), { x, y, color: hexRGB(state.b) })) { used(state.b); used(state.a); sound.hit('gradasi'); }
   }
-  if (e.pointerType === 'touch') eng.cursor = null; if (a.k === 'baru') eng.settleView(); eng.paint();
+  if (e.pointerType === 'touch' && !eng.cursor?.pail) eng.cursor = null; if (a.k === 'baru') eng.settleView(); eng.paint();
 };
 cv.addEventListener('pointerup', e => up2(e)); cv.addEventListener('pointercancel', e => up2(e, true));
 cv.addEventListener('pointerleave', () => { if (!act && !eng.cursor?.touch) { eng.cursor = null; eng.paint(); } });

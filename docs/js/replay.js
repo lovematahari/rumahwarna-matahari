@@ -1,4 +1,5 @@
 import { SONGS, soundtrack } from './sound.js';
+import { drawPen } from './pens.js';
 // Proses mewarnai: direkam sebagai foto kecil tiap langkah, diputar ulang, lalu dijadikan video.
 // Rekaman tersimpan di perangkat ini saja (IndexedDB), tidak ikut ke akun.
 const SIDE = 960, MAX = 300, KEEP = 300e6, INK = '#2a2233';      // KEEP: batas semua rekaman di satu perangkat
@@ -17,15 +18,17 @@ export async function forget(id) { try { const t = (await open()).transaction(['
 
 /* ---------- perekam ---------- */
 // Langkah yang berlebih digabung dengan tetangganya yang paling ringan, jadi seluruh proses tetap terwakili merata.
+const few = (l, max = 24) => { while (l.length > max) l = l.filter((_, i) => i % 2 === 0 || i === l.length - 1); return l; };      // jejak alat secukupnya
 export function thin(list, max, drop = () => {}) {
   while (list.length > max) {
     let k = 1, best = Infinity; for (let i = 1; i < list.length - 1; i++) { const s = list[i].w + list[i + 1].w; if (s < best) { best = s; k = i; } }
-    list[k + 1].w += list[k].w; drop(list[k]); list.splice(k, 1);
+    const a = list[k], b = list[k + 1]; if (a.p && b.p && a.p.tool === b.p.tool) b.p = { ...b.p, at: few([...a.p.at.map(([x, y]) => [Math.round(x - a.x + b.x), Math.round(y - a.y + b.y)]), ...b.p.at]) };
+    b.w += a.w; drop(list[k]); list.splice(k, 1);
   }
   return list;
 }
 export function createRecorder(eng) {
-  let list = [], gone = [], off = [0, 0], turn = 0, last = 0, cost = 0, n = 0, ready = Promise.resolve(); const cv = document.createElement('canvas');
+  let list = [], gone = [], off = [0, 0], turn = 0, last = 0, cost = 0, n = 0, ready = Promise.resolve(), pen = null; const cv = document.createElement('canvas');
   const drop = f => { if (f.saved) gone.push(f.n); };
   function shot(more = {}, plain) {
     const t = performance.now(), k = Math.min(1, SIDE / Math.max(eng.w, eng.h)); cv.width = Math.round(eng.w * k); cv.height = Math.round(eng.h * k);
@@ -33,13 +36,14 @@ export function createRecorder(eng) {
     if (plain) { put(eng.lineCv); x.globalCompositeOperation = 'source-in'; x.fillStyle = INK; x.fillRect(0, 0, cv.width, cv.height); x.globalCompositeOperation = 'destination-over'; }
     x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); if (!plain) { put(eng.colorCv); put(eng.lineCv); }
     const f = { n: n = Math.max(n + 1, Date.now()), W: eng.w, H: eng.h, x: off[0] + eng.ox, y: off[1] + eng.oy, w: 1, d: eng.depth, ...more };
+    if (pen) { f.p = { tool: pen.tool, color: pen.color, at: few(pen.at).map(([x, y]) => [Math.round(x + eng.ox), Math.round(y + eng.oy)]) }; pen = null; }
     f.wait = new Promise(ok => cv.toBlob(b => { f.b = b; ok(); }, 'image/jpeg', .8)); list.push(f); thin(list, MAX, drop); last = performance.now(); cost = cost * .8 + (last - t) * .2;
   }
   const trim = () => { while (list.length > 1 && list.at(-1).d > eng.depth) drop(list.pop()); };      // yang diurungkan tidak ikut di video
   return {
     on: true,
     begin(id) {
-      const me = ++turn; list = []; gone = []; off = [0, 0]; cost = 0; if (id) shot({}, true); shot(); const first = list.slice();
+      const me = ++turn; list = []; gone = []; pen = null; off = [0, 0]; cost = 0; if (id) shot({}, true); shot(); const first = list.slice();
       ready = !id ? Promise.resolve() : loadSteps(id).then(old => {
         if (me !== turn || !old.length) return; const o = old.at(-1); o.d = 0; off = [o.x, o.y]; n = Math.max(n, o.n);
         list = [...old, ...list.filter(f => !first.includes(f)).map(f => Object.assign(f, { x: f.x + o.x, y: f.y + o.y }))]; thin(list, MAX, drop);
@@ -48,7 +52,9 @@ export function createRecorder(eng) {
     },
     edited() { trim(); if (this.on && (!list.length || list.at(-1).d < eng.depth || list.at(-1).mid)) shot(); },
     mid() { if (this.on && cost < 22 && performance.now() - last > 180) shot({ d: eng.depth + 1, mid: true }); },
-    trim, mark: () => n,
+    // posisi alat di kertas, dicatat sejak langkah sebelumnya
+    track(tool, color, x, y) { if (pen?.tool !== tool || pen.color !== color) pen = { tool, color, at: [] }; pen.at.push([x - eng.ox, y - eng.oy]); if (pen.at.length > 200) pen.at = few(pen.at, 100); },
+    trim() { trim(); pen = null; }, mark: () => n,
     async steps() { await ready; const l = list.slice(); await Promise.all(l.map(f => f.wait)); return l.filter(f => f.b); },
     // Simpan yang baru saja; upTo = langkah terakhir yang ikut tersimpan di karya
     async save(id, upTo) {
@@ -56,7 +62,7 @@ export function createRecorder(eng) {
       const fresh = list.filter(f => !f.saved && f.n <= upTo), del = gone.splice(0); await Promise.all(fresh.map(f => f.wait));
       try {
         const db = await open(), t = db.transaction(['foto', 'karya'], 'readwrite'), s = t.objectStore('foto'), end = ended(t);
-        for (const k of del) s.delete([id, k]); for (const f of fresh) if (f.b) s.put({ id, n: f.n, W: f.W, H: f.H, x: f.x, y: f.y, w: f.w, b: f.b });
+        for (const k of del) s.delete([id, k]); for (const f of fresh) if (f.b) s.put({ id, n: f.n, W: f.W, H: f.H, x: f.x, y: f.y, w: f.w, b: f.b, ...(f.p && { p: f.p }) });
         t.objectStore('karya').put({ id, t: Date.now(), size: list.reduce((a, f) => a + (f.b?.size || 0), 0) }); await end; for (const f of fresh) f.saved = true;
         // kalau penuh, rekaman yang paling lama tidak disentuh dilepas dulu
         const m = (await done(db.transaction('karya').objectStore('karya').getAll())).sort((a, b) => b.t - a.t); let sum = 0; for (const q of m) { sum += q.size; if (sum > KEEP && q.id !== id) await forget(q.id); }
@@ -69,8 +75,8 @@ export function createRecorder(eng) {
 const HOLD = [.8, 2.2], FPS = 30, even = v => Math.round(v / 2) * 2;
 let logo; const getLogo = () => logo ||= new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'logo.svg'; });
 // steps -> film: ukuran, lama, dan draw(ctx, detik)
-export async function makeFilm(steps, { title = '', shape = 'gambar', target = 20 } = {}) {
-  const end = steps.at(-1), n = steps.length, per = n > 1 ? Math.min(.45, Math.max(1 / FPS, (target - HOLD[0] - HOLD[1]) / (n - 1))) : 0, time = HOLD[0] + per * (n - 1) + HOLD[1], mark = await getLogo();
+export async function makeFilm(steps, { title = '', shape = 'gambar', target = 20, tool = true } = {}) {
+  const end = steps.at(-1), n = steps.length, per = n > 1 ? Math.min(.55, Math.max(1 / FPS, (target - HOLD[0] - HOLD[1]) / (n - 1))) : 0, time = HOLD[0] + per * (n - 1) + HOLD[1], mark = await getLogo();
   await document.fonts?.load('600 40px Fredoka').catch(() => {});
   const tall = shape === 'tegak', k = tall ? Math.min(980 / end.W, 1380 / end.H) : 1000 / Math.max(end.W, end.H), pw = end.W * k, ph = end.H * k, w = tall ? 1080 : even(pw + 80), h = tall ? 1920 : even(ph + 144), px = (w - pw) / 2, py = tall ? (h - ph) / 2 - 10 : 40;
   const base = document.createElement('canvas'); base.width = w; base.height = h; const c = base.getContext('2d'), F = "Fredoka, 'Nunito Sans', sans-serif";
@@ -80,12 +86,31 @@ export async function makeFilm(steps, { title = '', shape = 'gambar', target = 2
   const sz = tall ? 58 : 36, lh = tall ? 100 : 62, name = 'rumahwarna-matahari'; fit(name, sz, w - 60 - lh * 1.2); const lw = mark ? lh * .94 : 0, gap = mark ? 14 : 0, tw = c.measureText(name).width, x0 = (w - lw - gap - tw) / 2, cy = tall ? h - 210 : py + ph + 54;
   if (mark) c.drawImage(mark, x0, cy - lh / 2 - 3, lw, lh); c.fillText(name, x0 + lw + gap, cy); if (tall && title) { c.textAlign = 'center'; fit(title, 74, w - 120); c.fillText(title, w / 2, Math.max(150, py - 110)); }
   const cache = new Map(), bmp = i => { if (!cache.has(i)) { const p = createImageBitmap(steps[i].b).then(b => p.done = b); cache.set(i, p); if (cache.size > 10) { const [k0, q] = cache.entries().next().value; cache.delete(k0); q.then(b => b.close(), () => {}); } } return cache.get(i); };
-  const at = t => { const p = Math.min(n - 1, Math.max(0, (t - HOLD[0]) / (per || 1))), i = Math.floor(p), f = p - i; return [i, i < n - 1 && per > .07 ? f * f * (3 - 2 * f) : 0]; };
+  // jejak alat tiap langkah dalam koordinat video; go = bagian waktu untuk pindah dari titik sebelumnya
+  const ease = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); }, away = [w + 90, h * .45]; let prev = null;
+  const moves = steps.map(s => {
+    if (!s.p?.at.length) return null; const at = s.p.at.map(([x, y]) => [px + (end.x - s.x + x) * k, py + (end.y - s.y + y) * k]), sum = [0]; for (let i = 1; i < at.length; i++) sum.push(sum[i - 1] + Math.hypot(at[i][0] - at[i - 1][0], at[i][1] - at[i - 1][1]));
+    const far = !prev || Math.hypot(at[0][0] - prev[0], at[0][1] - prev[1]) > 40, tap = sum.at(-1) < 6, m = { ...s.p, at, sum, tap, from: prev || away, go: tap ? .5 : far ? .3 : 0 }; prev = at.at(-1); return m;
+  });
+  const cut = t => { const p = Math.min(n - 1, Math.max(0, (t - HOLD[0]) / (per || 1))), i = Math.min(n - 1, Math.floor(p)); return [i, p - i]; };
+  const at = t => { const [i, f] = cut(t), go = tool && moves[i + 1]?.go || 0; return [i, i < n - 1 && per > .07 ? ease((f - go) / (1 - go)) : 0]; };
+  const spot = t => {
+    const [i, f] = cut(t), m = moves[i + 1]; if (!m) { const l = moves[i]; return l && l.at.at(-1); }
+    if (f < m.go) { const q = ease(f / m.go), [a, b] = [m.from, m.at[0]]; return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q - Math.sin(q * Math.PI) * 24]; }
+    const L = (f - m.go) / (1 - m.go) * m.sum.at(-1); let j = 1; while (j < m.at.length - 1 && m.sum[j] < L) j++; if (m.at.length < 2) return m.at[0]; const u = Math.min(1, (L - m.sum[j - 1]) / (m.sum[j] - m.sum[j - 1] || 1)), a = m.at[j - 1], b = m.at[j]; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  };
+  function hand(x, t) {
+    const [i, f] = cut(t), stop = HOLD[0] + per * (n - 1), bye = ease((t - stop - .1) / .6), m = moves[i + 1] || (i === n - 1 && moves[i]); if (!m || bye >= 1) return;
+    let q = spot(t); if (per < .2) { let sx = 0, sy = 0, c = 0; for (let j = -3; j <= 3; j++) { const r = spot(Math.min(stop, t + j * .04)); if (r) { sx += r[0]; sy += r[1]; c++; } } q = [sx / c, sy / c]; }      // video cepat: gerakannya dihaluskan supaya tidak melompat
+    if (!q) return; const down = i < n - 1 && f >= m.go && t >= HOLD[0], pour = down ? Math.min(1, (f - m.go) * 5) * (1 - ease((f - .85) / .15)) : 0;
+    drawPen(x, m.tool === 'gradasi' ? 'akrilik' : m.tool, m.color,      // Gradasi tidak punya gambar alat, jadi memakai marker
+       q[0] + (away[0] + 120 - q[0]) * bye, q[1] - 60 * bye, down, 1.25, m.tool === 'isi' ? per < .2 ? .9 : pour : undefined);
+  }
   const paint = (x, i, b, a) => { const s = steps[i]; x.globalAlpha = a; if (a === 1) { x.fillStyle = '#fff'; x.fillRect(px, py, pw, ph); } x.drawImage(b, px + (end.x - s.x) * k, py + (end.y - s.y) * k, s.W * k, s.H * k); x.globalAlpha = 1; };
   return {
     w, h, time, count: n, need: t => { const [i, a] = at(t); return a ? [i, i + 1] : [i]; }, ahead(t) { const i = at(t)[0]; for (let j = i; j < Math.min(n, i + 4); j++) bmp(j); },
     async draw(x, t) {
-      const [i, a] = at(t), A = await bmp(i), B = a && await bmp(i + 1); x.drawImage(base, 0, 0); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); paint(x, i, A, 1); if (B) paint(x, i + 1, B, a); x.restore();
+      const [i, a] = at(t), A = await bmp(i), B = a && await bmp(i + 1); x.drawImage(base, 0, 0); x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip(); paint(x, i, A, 1); if (B) paint(x, i + 1, B, a); x.restore(); if (tool) hand(x, t);
     },
     close() { for (const q of cache.values()) q.then(b => b.close(), () => {}); cache.clear(); },
   };
@@ -130,7 +155,7 @@ export async function encode(film, tick = () => {}, stop = { aborted: false }, a
 
 /* ---------- jendela pemutar ---------- */
 export function createPlayer({ $, icon, mem, download, quiet = () => {} }) {
-  const d = $('d-rep'), cv = $('rp'), x = cv.getContext('2d', { alpha: false }), opt = { shape: 'gambar', target: 20, song: 'ceria', ...mem.get('proses', {}) };
+  const d = $('d-rep'), cv = $('rp'), x = cv.getContext('2d', { alpha: false }), opt = { shape: 'gambar', target: 20, song: 'ceria', tool: true, ...mem.get('proses', {}) };
   let steps = [], title = '', film = null, t = 0, playing = false, tok = 0, job = null, file = null, tape = null, ctx = null, src = null, from0 = 0, at0 = 0;
   const mute = () => { try { src?.stop(); } catch { /* sudah berhenti */ } src?.disconnect(); src = null; };
   const sing = () => { mute(); if (!playing || !tape || !ctx || !film || t >= film.time) return; src = ctx.createBufferSource(); src.buffer = tape; src.connect(ctx.destination); from0 = t; at0 = ctx.currentTime; src.start(0, t); };
@@ -150,6 +175,7 @@ export function createPlayer({ $, icon, mem, download, quiet = () => {} }) {
     $('rp-info').textContent = `${steps.length} langkah, videonya ${Math.round(f.time)} detik`; run(); const s = await tune(f.time); if (film === f) { tape = s; if (playing) sing(); }
   }
   for (const [name, key] of [['rshape', 'shape'], ['rlen', 'target']]) for (const r of d.querySelectorAll(`[name=${name}]`)) { r.checked = String(opt[key]) === r.value; r.onchange = () => { opt[key] = key === 'target' ? +r.value : r.value; mem.set('proses', opt); job && (job.aborted = true); build(); }; }
+  $('rp-tool').checked = opt.tool; $('rp-tool').onchange = e => { opt.tool = e.target.checked; mem.set('proses', opt); if (job) job.aborted = true; build(); };
   $('rp-play').onclick = () => { if (!film) return; if (!playing && t >= film.time) t = 0; playing = !playing; run(); };
   $('rp-seek').oninput = e => { if (!film) return; playing = false; t = e.target.value / 1000 * film.time; run(); };
   const fileName = b => title.replace(/[\\/:*?"<>|]+/g, '-') + ' - proses.' + (b.type.includes('webm') ? 'webm' : 'mp4');

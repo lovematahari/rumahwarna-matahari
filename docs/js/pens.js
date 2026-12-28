@@ -40,6 +40,13 @@ DRAW.pipet = (c, k, level, squeeze) => {
   const w = 13 - 4.5 * squeeze; c.beginPath(); c.moveTo(-9, -126); c.bezierCurveTo(-w - 3, -140, -w - 3, -168, 0, -172); c.bezierCurveTo(w + 3, -168, w + 3, -140, 9, -126); c.closePath(); c.fillStyle = '#d63d44'; c.fill(); c.stroke();
   c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(-w * .42, -150, 2.2, 10, 0, 0, 7); c.fill(); box(c, 26, -116, -128, '#4d4658', 3);
 };
+// Ember cat untuk alat Isi. pour 0..1 = seberapa jauh catnya sudah mengucur.
+DRAW.isi = (c, k, pour = 0) => {
+  if (pour > 0) { c.beginPath(); c.moveTo(-13, -40); c.quadraticCurveTo(-5, -26 * pour - 12, -3.5, -40 + 40 * pour); c.arc(0, -40 + 40 * pour, 3.5, Math.PI, 0, true); c.quadraticCurveTo(5, -26 * pour - 12, 9, -40); c.closePath(); c.fillStyle = k; c.fill(); c.stroke(); }
+  c.beginPath(); c.moveTo(-26, -76); c.bezierCurveTo(-62, -92, -46, -134, -14, -122); c.lineWidth = 2.6; c.strokeStyle = '#8a8396'; c.stroke(); c.lineWidth = 1.4; c.strokeStyle = INK;
+  poly(c, [[-31, -42], [-24, -112], [24, -112], [31, -42]], '#eceef4'); poly(c, [[-29, -62], [-26, -92], [26, -92], [29, -62]], k); shade(c, 56, -42, -112);
+  c.beginPath(); c.ellipse(0, -42, 32, 8.5, 0, 0, 7); c.fillStyle = METAL; c.fill(); c.stroke(); c.beginPath(); c.ellipse(0, -41, 26, 5.6, 0, 0, 7); c.fillStyle = k; c.fill(); c.stroke();
+};
 // Lingkaran contoh: warna yang sedang ditunjuk ujung pipet
 export function drawLoupe(c, color, x, y, touch) {
   const r = touch ? 22 : 16, d = touch ? 62 : 38, left = x > d + r + 6, up = y > d + r + 6, u = x + (left ? -d : d) * (touch && up && left ? .55 : 1), v = y + (up && left ? -d : d);
