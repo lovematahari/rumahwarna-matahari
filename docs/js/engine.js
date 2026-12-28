@@ -112,7 +112,10 @@ const GRAIN = (() => {          // tekstur kertas 256x256 untuk pensil
 
 const over = (v, a) => Math.round(v + (255 - v) * a / 255);      // garis hitam sepekat a di atas v
 const cut = (src, w, b) => { const n = b.x1 - b.x0, o = new Uint8Array(n * (b.y1 - b.y0)); for (let y = b.y0; y < b.y1; y++) o.set(src.subarray(y * w + b.x0, y * w + b.x1), (y - b.y0) * n); return o; };
-const bytes = e => e.patch.length + (e.more ? e.more.bare.length : 0);
+const bytes = e => e.patch.length + (e.more ? e.more.bare.length : 0) + (e.also || []).reduce((a, q) => a + q.patch.length, 0);
+const cut4 = (src, w, b) => { const n = (b.x1 - b.x0) * 4, o = new Uint8Array(n * (b.y1 - b.y0)); for (let y = b.y0; y < b.y1; y++) o.set(src.subarray((y * w + b.x0) * 4, (y * w + b.x1) * 4), (y - b.y0) * n); return o; };
+const put4 = (dst, w, b, p) => { const n = (b.x1 - b.x0) * 4; for (let y = b.y0; y < b.y1; y++) dst.set(p.subarray((y - b.y0) * n, (y - b.y0 + 1) * n), (y * w + b.x0) * 4); };
+const isInk = c => c.every((v, i) => v === INK_RGB[i]);
 // Kertas melebar sendiri: PAD = tambahan setelah garis yang lewat tepi. Batas: 4096 per sisi (batas database) dan 7,5 juta piksel (memori tablet dan ukuran file).
 const PAD = 240, SIDE = 4096, AREA = 7.5e6;
 
@@ -133,7 +136,7 @@ export class Engine {
     this.ink = ink || new Uint8Array(w * h);
     const layer = a => ({ px: a, base: a.slice() });
     this.color = layer(px || new Uint8ClampedArray(w * h * 4)); this.tint = layer(tint || new Uint8ClampedArray(w * h * 4));
-    this.baseInk = this.ink.slice(); this.bare = this.ink.slice(); this.shapes = []; this.lifted = null;
+    this.baseInk = this.ink.slice(); this.bare = this.ink.slice(); this.shapes = []; this.lifted = null; this.texts = []; this.rev = 0;
     this.cov = new Float32Array(w * h);
     this.grown = null; this.needFit = false; this.inkChanged(); this.st = null; this.setLineMode(false); this.undoStack = []; this.redoStack = []; this.undoBytes = 0;
     for (const c of [this.colorCv, this.lineCv]) { c.width = w; c.height = h; }
@@ -347,6 +350,7 @@ export class Engine {
       if (c === old) continue;
       cov[i] = c;
       const t = c * op, o = i * 4;
+      if (T.line && !T.erase) this.dye(i, t, baseInk[i] / 255, s.color, this.tint.base, s);
       if (T.line) { ink[i] = T.erase ? baseInk[i] * (1 - t) : Math.max(baseInk[i], t * 255); continue; }
       const ba = B[o + 3] / 255;
       if (T.erase) { px[o + 3] = Math.round(B[o + 3] * (1 - t)); continue; }
@@ -358,6 +362,12 @@ export class Engine {
       px[o + 3] = Math.round(oa * 255);
     }
     s.box = this.grow(s.box, x0, y0, x1, y1); s.dirty = this.grow(s.dirty, x0, y0, x1, y1);
+  }
+  // Warnai garis yang baru dibuat: t = kepekatan garis baru, was = kepekatan garis lama di bawahnya. Hitam = tanpa warna garis.
+  dye(i, t, was, rgb, B, mark) {
+    const o = i * 4, T = this.tint.px, ba = B[o + 3] / 255, black = isInk(rgb); if (black && !ba) return; const k = t / (t + was * (1 - t) || 1), a = black ? ba * (1 - k) : k + ba * (1 - k); mark.dyed = true;
+    if (!black) for (let n = 0; n < 3; n++) T[o + n] = (rgb[n] * k + B[o + n] * ba * (1 - k)) / a;
+    T[o + 3] = Math.round(a * 255);
   }
   // Marker: di kertas kosong tepinya tajam dan rata; di atas warna lain tintanya larut dan tepinya melebur.
   // cov menyimpan jarak terdalam dari tepi goresan, jadi satu goresan tidak pernah belang walau digosok berulang.
@@ -501,7 +511,7 @@ export class Engine {
     const s = this.st; if (!s) return;
     if (s.px !== s.mx || s.py !== s.my) this.walk(s.px, s.py, s.p);
     if (s.T.mode === 'wet') this.settle();
-    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line, { stroke: s }); else this.undoGrow(); this.settleView(); if (s.temp) this.setLineMode(false);
+    this.flush(); this.st = null; if (s.box) this.commit(s.box, !!s.T.line, { stroke: s }, s.dyed ? ['tint'] : []); else this.undoGrow(); this.settleView(); if (s.temp) this.setLineMode(false);
   }
   cancel() {
     const s = this.st; if (!s) return; this.st = null; if (s.box) { this.copy(s.box, s.T.line); this.show(s.box, s.T.line); }
@@ -510,7 +520,7 @@ export class Engine {
   copy(b, line) {      // kembalikan isi kotak ke keadaan sebelum goresan
     for (let y = b.y0; y < b.y1; y++) {
       const i = y * this.w + b.x0, j = y * this.w + b.x1;
-      if (line) this.ink.set(this.baseInk.subarray(i, j), i); else this.px.set(this.basePx.subarray(i * 4, j * 4), i * 4);
+      if (line) { this.ink.set(this.baseInk.subarray(i, j), i); this.tint.px.set(this.tint.base.subarray(i * 4, j * 4), i * 4); } else this.px.set(this.basePx.subarray(i * 4, j * 4), i * 4);
       this.cov.fill(0, i, j);
     }
   }
@@ -548,15 +558,17 @@ export class Engine {
     this.inkChanged(); this.show(b, true);
   }
   // Pasang bentuk baru, atau yang sedang diangkat; tanpa cv: buang yang diangkat. Jadi satu langkah urungkan.
-  setShape(cv, x, y, s, lw) {
-    const old = this.lifted; let list = this.shapes.filter(q => q !== old), b = old && this.boxOf(old);
+  setShape(cv, x, y, s, lw, color = INK_RGB) {
+    const mark = {}, T = this.tint.px, old = this.lifted; let list = this.shapes.filter(q => q !== old), b = old && this.boxOf(old);
+    if (old?.c) this.overShape(old, b, i => { const k = ((Math.floor(i / this.w) - old.y) * old.w + i % this.w - old.x) * 4; mark.dyed = true; for (let n = 0; n < 4; n++) T[i * 4 + n] = old.u ? old.u[k + n] : 0; });      // warna garis bentuk ikut terangkat
     if (cv) {
       const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, q = { s, lw, x, y, w: cv.width, h: cv.height, a: new Uint8Array(d.length / 4), dx: 0, dy: 0 }; for (let i = 0; i < q.a.length; i++) q.a[i] = d[i * 4 + 3];
-      const n = this.boxOf(q); this.overShape(q, n, (i, a) => { this.ink[i] = over(this.ink[i], a); }); list = [...list, q]; b = b ? this.grow(b, n.x0, n.y0, n.x1, n.y1) : n;
+      const n = this.boxOf(q); if (!isInk(color)) { q.c = color; let any = false; this.overShape(q, n, i => { if (T[i * 4 + 3]) any = true; }); if (any) { q.u = new Uint8Array(q.a.length * 4); this.overShape(q, n, i => { const k = ((Math.floor(i / this.w) - q.y) * q.w + i % this.w - q.x) * 4; for (let m = 0; m < 4; m++) q.u[k + m] = T[i * 4 + m]; }); } }
+      this.overShape(q, n, (i, a) => { this.dye(i, a / 255, this.ink[i] / 255, color, T, mark); this.ink[i] = over(this.ink[i], a); }); list = [...list, q]; b = b ? this.grow(b, n.x0, n.y0, n.x1, n.y1) : n;
     }
-    if (!b) return; this.lifted = null; this.show(b, true); this.commit(b, true, { list });
+    if (!b) return; this.lifted = null; this.show(b, true); this.commit(b, true, { list }, mark.dyed ? ['tint'] : []);
   }
-  hasColor(q) { let hit = false; this.overShape(q, this.boxOf(q), i => { if (this.color.px[i * 4 + 3] > 8 || this.tint.px[i * 4 + 3] > 8) hit = true; }); return hit; }
+  hasColor(q) { let hit = false; this.overShape(q, this.boxOf(q), i => { if (this.color.px[i * 4 + 3] > 8 || (!q.c && this.tint.px[i * 4 + 3] > 8)) hit = true; }); return hit; }
   // Catat perubahan garis ke bare. how: { list } bentuk; { stroke } pena atau hapus garis; { ink } teks. Hasil: keadaan sebelumnya untuk urungkan.
   note(b, how) {
     const { w, cov, bare } = this, list = this.shapes, bb = { ...b }, st = how.stroke, each = fn => { for (let y = b.y0; y < b.y1; y++) for (let x = b.x0, i = y * w + x; x < b.x1; x++, i++) fn(i); };
@@ -569,20 +581,48 @@ export class Engine {
     this.shapes = how.list || list.filter(q => !hit.includes(q)); return { bb, bare: old, list };
   }
   // Tempel gambar kecil (teks) di kotak b. outline: jadi garis sketsa yang bisa diwarnai; selain itu masuk lapisan warna.
-  stamp(cv, x, y, outline) {
+  // info: data teks, disimpan supaya teksnya masih bisa dihapus atau diubah selama karya terbuka.
+  stamp(cv, x, y, outline, info) {
     const b = { x0: Math.max(0, x), y0: Math.max(0, y), x1: Math.min(this.w, x + cv.width), y1: Math.min(this.h, y + cv.height) };
     if (b.x1 <= b.x0 || b.y1 <= b.y0) return false;
     const mode = this.lineMode; if (!outline && mode) this.setLineMode(false);          // teks berwarna selalu masuk lapisan warna
-    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, { px, ink } = this;
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, { px, ink } = this, mark = {}, T = this.tint.px, W = this.w, old = { ink: outline && cut(ink, W, b), color: cut4(this.color.px, W, b), tint: outline && cut4(T, W, b) }, mask = new Uint8Array((b.x1 - b.x0) * (b.y1 - b.y0));
     for (let yy = b.y0; yy < b.y1; yy++) for (let xx = b.x0; xx < b.x1; xx++) {
-      const k = ((yy - y) * cv.width + xx - x) * 4, a = d[k + 3] / 255; if (!a) continue;
+      const k = ((yy - y) * cv.width + xx - x) * 4, a = d[k + 3] / 255; if (!a) continue; mask[(yy - b.y0) * (b.x1 - b.x0) + xx - b.x0] = 1;
       const i = yy * this.w + xx, o = i * 4;
-      if (outline) { ink[i] = Math.round(ink[i] * (1 - a) + (255 - d[k]) * a); continue; }
+      if (outline) { if (d[k] < 128) this.dye(i, a, 0, INK_RGB, T, mark); ink[i] = Math.round(ink[i] * (1 - a) + (255 - d[k]) * a); continue; }
       const ba = px[o + 3] / 255, oa = a + ba * (1 - a);
       for (let n = 0; n < 3; n++) px[o + n] = (d[k + n] * a + px[o + n] * ba * (1 - a)) / oa;
       px[o + 3] = Math.round(oa * 255);
     }
-    this.show(b, outline); this.commit(b, outline, { ink: true }); if (mode) this.setLineMode(true); return true;
+    this.show(b, outline); this.commit(b, outline, { ink: true }, mark.dyed ? ['tint'] : []); if (mode) this.setLineMode(true);
+    if (info) this.texts.push({ info, outline, mask, old, now: outline ? cut(ink, W, b) : cut4(px, W, b), x: b.x0 - this.ox, y: b.y0 - this.oy, w: b.x1 - b.x0, h: b.y1 - b.y0, ox: this.ox, oy: this.oy }); return true;
+  }
+  overText(q, fn, mask = q.mask) { const X = q.x + this.ox, Y = q.y + this.oy; for (let y = 0, k = 0; y < q.h; y++) for (let x = 0; x < q.w; x++, k++) if (mask[k] && X + x >= 0 && Y + y >= 0 && X + x < this.w && Y + y < this.h) fn((Y + y) * this.w + X + x, k); }
+  sameText(q, i, k) { if (q.outline) return this.ink[i] === q.now[k]; const P = this.color.px; for (let n = 0; n < 4; n++) if (P[i * 4 + n] !== q.now[k * 4 + n]) return false; return true; }
+  // Teks yang masih terlihat di kertas; yang sudah diurungkan atau tertutup warna tidak dihitung
+  liveTexts() {
+    if (this.liveAt !== this.rev || this.liveOf !== this.texts.length) { this.liveAt = this.rev; this.liveOf = this.texts.length; this.live = this.texts.filter(q => { let a = 0, n = 0; this.overText(q, (i, k) => { n++; if (this.sameText(q, i, k)) a++; }); return a > n * .5; }); }
+    return this.live;
+  }
+  // Warna di bekas huruf: kalau latar di sekitarnya sudah diwarnai setelah teks dipasang, ikuti latar itu; selain itu kembali seperti semula.
+  behindText(q) {
+    const n = q.w * q.h, from = new Int32Array(n).fill(-1), list = new Int32Array(n), out = q.old.color.slice(), X = q.x + this.ox, Y = q.y + this.oy, C = this.color.px; let a = 0, z = 0;
+    const near = (k, fn) => { const x = k % q.w; if (x) fn(k - 1); if (x < q.w - 1) fn(k + 1); if (k >= q.w) fn(k - q.w); if (k < n - q.w) fn(k + q.w); };
+    // mulai dari tepi kotak: yang tidak terjangkau = lubang huruf (a, o, e), dianggap bagian dari teks
+    const start = j => { if (!q.mask[j] && from[j] < 0) { from[j] = j; list[z++] = j; } }; for (let k = 0; k < n; k++) { const x = k % q.w; if (!x || x === q.w - 1 || k < q.w || k >= n - q.w) start(k); }
+    while (a < z) near(list[a++], start); q.hole = from.map(v => v < 0 ? 1 : 0); a = 0;
+    while (a < z) { const k = list[a++]; near(k, j => { if (from[j] < 0) { from[j] = from[k]; list[z++] = j; } }); }
+    for (let k = 0; k < n; k++) { const s = from[k]; if (!q.hole[k] || s < 0) continue; const x = X + s % q.w, y = Y + Math.floor(s / q.w); if (x < 0 || y < 0 || x >= this.w || y >= this.h) continue; const o = (y * this.w + x) * 4; let same = true; for (let m = 0; m < 4; m++) if (C[o + m] !== q.old.color[s * 4 + m]) same = false; if (!same) for (let m = 0; m < 4; m++) out[k * 4 + m] = C[o + m]; }
+    return out;
+  }
+  removeText(q) {
+    const mode = this.lineMode; if (mode) this.setLineMode(false); const b = { x0: Math.max(0, q.x + this.ox), y0: Math.max(0, q.y + this.oy), x1: Math.min(this.w, q.x + this.ox + q.w), y1: Math.min(this.h, q.y + this.oy + q.h) }, C = this.color.px, T = this.tint.px;
+    if (b.x1 > b.x0 && b.y1 > b.y0) {
+      const back = q.outline && this.behindText(q); this.overText(q, (i, k) => { const same = this.sameText(q, i, k); if (q.outline) { if (same && q.mask[k]) this.ink[i] = q.old.ink[k]; for (let n = 0; n < 4; n++) { C[i * 4 + n] = back[k * 4 + n]; T[i * 4 + n] = q.old.tint[k * 4 + n]; } } else if (same) for (let n = 0; n < 4; n++) C[i * 4 + n] = q.old.color[k * 4 + n]; }, q.outline ? q.hole : q.mask);
+      this.push(b, true, q.outline); this.commit(b, q.outline, { ink: true }, q.outline ? ['tint', 'color'] : []);
+    }
+    if (mode) this.setLineMode(true);
   }
   clearColor() {
     this.px.fill(0); const b = { x0: 0, y0: 0, x1: this.w, y1: this.h };
@@ -590,13 +630,14 @@ export class Engine {
   }
   pick(x, y) {
     x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= this.w || y >= this.h) return null;
-    const i = y * this.w + x, o = i * 4, line = this.lineMode && this.ink[i] > 60, P = line ? this.tint.px : this.color.px, a = P[o + 3] / 255;
+    const i = y * this.w + x, o = i * 4, line = this.ink[i] > 60 && (this.lineMode || this.tint.px[o + 3] > 127), P = line ? this.tint.px : this.color.px, a = P[o + 3] / 255;
     return [0, 1, 2].map(k => Math.round(P[o + k] * a + (line ? INK_RGB[k] : 255) * (1 - a)));
   }
 
   /* ---------- urungkan / ulangi ---------- */
   buffers(kind) { return kind === 'ink' ? [1, this.ink, this.baseInk] : [4, this[kind].px, this[kind].base]; }
-  commit(b, line, how) {
+  // also: lapisan lain yang ikut berubah di kotak yang sama, jadi tetap satu langkah urungkan
+  commit(b, line, how, also = []) {
     const more = line ? this.note(b, how) : null;
     const kind = line ? 'ink' : this.lineMode ? 'tint' : 'color', bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, src] = this.buffers(kind);
     const patch = new Uint8Array(bw * bh * n);
@@ -605,13 +646,13 @@ export class Engine {
       patch.set(src.subarray(a, z), y * bw * n); src.set(cur.subarray(a, z), a); this.cov.fill(0, i, i + bw);
     }
     if (line) this.inkChanged();
-    const e = { b, kind, patch, grow: this.grown, more }; this.undoStack.push(e); this.depth++; this.grown = null; this.undoBytes += bytes(e); this.redoStack = [];
+    const e = { b, kind, patch, grow: this.grown, more, also: also.map(k => { const l = this[k], patch = cut4(l.base, this.w, b); put4(l.base, this.w, b, cut4(l.px, this.w, b)); return { kind: k, patch }; }) }; this.rev++; this.undoStack.push(e); this.depth++; this.grown = null; this.undoBytes += bytes(e); this.redoStack = [];
     while (this.undoStack.length > 1 && (this.undoStack.length > 80 || this.undoBytes > 160e6)) this.undoBytes -= bytes(this.undoStack.shift());
     this.onchange(true);
   }
   swap(from, to) {
     if (this.st || this.lifted) return; const e = from.pop(); if (!e) return;
-    const { b, kind, patch, grow, more } = e, back = from === this.undoStack; this.depth += back ? -1 : 1; if (grow && !back) this.extend(grow);
+    const { b, kind, patch, grow, more } = e, back = from === this.undoStack; this.depth += back ? -1 : 1; this.rev++; if (grow && !back) this.extend(grow);
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0, [n, cur, base] = this.buffers(kind);
     const inv = new Uint8Array(patch.length);
     for (let y = 0; y < bh; y++) {
@@ -623,8 +664,9 @@ export class Engine {
       for (let y = bb.y0; y < bb.y1; y++) this.bare.set(more.bare.subarray((y - bb.y0) * n, (y - bb.y0 + 1) * n), y * this.w + bb.x0);
       this.shapes = more.list; e.more = now;
     }
+    const also = (e.also || []).map(q => { const l = this[q.kind], was = cut4(l.px, this.w, b); put4(l.px, this.w, b, q.patch); put4(l.base, this.w, b, q.patch); return { kind: q.kind, patch: was }; });
     this.undoBytes += to === this.undoStack ? bytes(e) : -bytes(e);
-    to.push({ b, kind, patch: inv, grow, more: e.more }); this.push(b, kind === 'color', kind !== 'color');
+    to.push({ b, kind, patch: inv, grow, more: e.more, also }); this.push(b, kind === 'color' || also.some(q => q.kind === 'color'), kind !== 'color');
     if (grow && back) this.extend(grow, -1); this.settleView(); this.onchange(true);
   }
   undo() { this.swap(this.undoStack, this.redoStack); }

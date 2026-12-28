@@ -282,18 +282,20 @@ $('menu').onclick = async () => {
 
 /* ---------- alat ---------- */
 const LIST = [['isi', 'Isi', 'f'], ['gradasi', 'Gradasi', 'g'], ['alkohol', 'Marker alkohol', 'b'], ['akrilik', 'Marker akrilik', 'm'], ['pensil', 'Pensil', 'p'], ['cat', 'Cat air', 'w'], ['airbrush', 'Airbrush', 'a'], ['blend', 'Blend', 's'], ['hapus', 'Hapus', 'e'], 0, ['pena', 'Pena garis', 'l'], ['hapusgaris', 'Hapus garis', 'k'], 0, ['teks', 'Teks', 't'], ['pipet', 'Pipet', 'i'], ['geser', 'Geser', 'h']];
-const TIP = { hapus: 'Gosok warnanya untuk menghapus. Untuk warna garis, mulai dari garisnya', isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Kalau lewat tepi, kertasnya ikut melebar', geser: 'Tarik untuk menggeser kertas, ketuk bentuk untuk memindahkannya, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
+const TIP = { hapus: 'Gosok warnanya untuk menghapus. Untuk warna garis, mulai dari garisnya', isi: 'Ketuk satu bidang untuk mengisinya', gradasi: 'Tarik di dalam bidang: warna A ke warna B', alkohol: 'Tinta transparan: melebur dengan warna lain, makin pekat kalau ditumpuk', akrilik: 'Tinta pekat: menutup warna di bawahnya, sambungannya tetap halus', blend: 'Gosok di pertemuan dua warna untuk mencampurnya', pena: 'Gambar garis baru. Pilih warna garisnya di panel warna', geser: 'Tarik untuk menggeser kertas, ketuk bentuk untuk memindahkannya, cubit atau gulir untuk zoom', teks: 'Ketuk gambar untuk menulis nama atau teks', pipet: 'Ketuk gambar untuk mengambil warnanya' };
 const LINETIP = { isi: 'Ketuk garisnya: semua garis yang tersambung ikut berwarna', gradasi: 'Tarik dari sebuah garis: warnanya berubah dari A ke B' };
-const state = { tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
+const HITAM = '#2a2233';      // pena punya warna sendiri, terpisah dari warna untuk mewarnai
+const state = { pen: mem.get('penc', HITAM), fill: '', drawing: false, tool: mem.get('tool', 'isi'), sets: mem.get('sets', {}), a: mem.get('a', '#ee5a52'), b: mem.get('b', '#ffd23f'), slot: 'a', recent: mem.get('recent', []) };
 if (!LIST.some(t => t && t[0] === state.tool)) state.tool = 'isi';
 $('tools').append(...LIST.map(t => {
-  if (!t) return el('hr'); const b = el('button', { innerHTML: icon(t[0]) + `<span>${t[1]}</span>`, title: `${t[1]} (${t[2].toUpperCase()})` }); b.dataset.t = t[0]; b.onclick = () => { setTool(t[0]); if (t[0] === 'teks') { if (!txt) writeText(); return; } if (TIP[t[0]] && TOOLS[t[0]]) toast(TIP[t[0]]); }; return b;
+  if (!t) return el('hr'); const b = el('button', { innerHTML: icon(t[0]) + `<span>${t[1]}</span>`, title: `${t[1]} (${t[2].toUpperCase()})` }); b.dataset.t = t[0]; b.onclick = () => { const was = state.tool; setTool(t[0]); if (t[0] === 'teks') { if (!txt && (was === 'teks' || !eng.liveTexts().length)) writeText(); else if (!txt) toast('Ketuk ✕ untuk menghapus teks, ketuk teksnya untuk mengubah, atau ketuk kertas untuk menulis baru'); return; } if (TIP[t[0]] && TOOLS[t[0]]) toast(TIP[t[0]]); }; return b;
 }));
 const cfg = () => state.sets[state.tool] ||= { size: TOOLS[state.tool].size, op: TOOLS[state.tool].op };
 const toSize = v => Math.round(2 * Math.pow(200, v / 100) * 10) / 10, fromSize = s => Math.log(s / 2) / Math.log(200) * 100;   // 2 sampai 400 px
 function setTool(t) {
   if (t !== 'teks') placeText(); else placeShape();
-  setBefore(false); state.tool = t; mem.set('tool', t); const T = TOOLS[t];
+  setBefore(false); state.tool = t; mem.set('tool', t);
+  if ((t === 'pena') !== state.drawing) { if (state.drawing) { state.pen = state.a; state.a = state.fill; } else { state.fill = state.a; state.a = state.pen; state.slot = 'a'; } state.drawing = !state.drawing; setColor(state[state.slot], 'tool'); } const T = TOOLS[t];
   for (const b of $('tools').querySelectorAll('button')) { const on = b.dataset.t === t; b.setAttribute('aria-pressed', on); if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   $('o-size').hidden = $('o-op').hidden = !T; $('o-guard').hidden = !T || T.line || eng.lineMode; textUI(); shapeUI(); $('tip').hidden = !!T || !!txt; $('tip').textContent = eng.lineMode && LINETIP[t] || TIP[t] || '';
   if (T) { const c = cfg(); $('size').value = fromSize(c.size); $('op').value = c.op; $('op-name').textContent = t === 'blend' ? 'Kekuatan' : 'Kepekatan'; outs(); }
@@ -311,7 +313,7 @@ $('lines').onchange = e => {      // on: semua alat warna hanya mengenai garis
 $('guard').onchange = e => { eng.guard = e.target.checked; toast(eng.guard ? 'Warna dikunci di bidang tempat kamu mulai' : 'Warna bebas melewati garis'); };
 $('pigment').onchange = e => { eng.pigment = e.target.checked; drawMix(); };
 $('gap').oninput = e => $('gap-out').textContent = e.target.value; $('gap').onchange = e => { eng.setGap(+e.target.value); markDirty(); };
-const undo = () => eng.peeking ? setBefore(false) : shp ? dropShape() : txt ? dropText() : eng.undo();
+const undo = () => eng.peeking ? setBefore(false) : shp ? dropShape() : txt ? undoText() : eng.undo();
 $('undo').onclick = undo; const redo = () => { dropShape(); eng.redo(); }; $('redo').onclick = redo;
 $('zin').onclick = () => eng.zoomAt(1.5); $('zout').onclick = () => eng.zoomAt(1 / 1.5); $('zfit').onclick = () => eng.fit();
 eng.onview = () => { $('zfit').textContent = Math.round(eng.view.s / (eng.minS * 2) * 100) + '%'; };
@@ -343,6 +345,20 @@ async function writeText(x, y) {
 }
 function textUI() { $('o-text').hidden = !txt; if (txt) $('undo').disabled = false; else if (!shp) $('undo').disabled = !eng.undoStack.length; }
 function dropText() { txt = null; setTool('teks'); }
+function undoText() { const back = txt.lifted; dropText(); if (back) eng.undo(); }      // teks yang tadi diangkat kembali ke tempatnya
+/* teks yang sudah dipasang: ✕ untuk menghapus, ketuk untuk mengubah */
+const placed = q => ({ ...q.info, x: q.info.x + eng.ox - q.ox, y: q.info.y + eng.oy - q.oy });
+function crossOf(t, keep) {
+  const [w, h] = textBox(t), a = t.rot * Math.PI / 180, v = eng.view, X = w / 2, Y = -h / 2, x = (t.x + X * Math.cos(a) - Y * Math.sin(a)) * v.s + v.x, y = (t.y + X * Math.sin(a) + Y * Math.cos(a)) * v.s + v.y, c = (n, m) => Math.min(m - 20, Math.max(20, n)); return keep ? [c(x, eng.vw), c(y, eng.vh)] : [x, y];
+}
+const crosses = () => state.tool !== 'teks' ? [] : txt ? [[null, crossOf(txt, true)]] : eng.liveTexts().map(q => [q, crossOf(placed(q))]);
+const crossAt = p => crosses().reverse().find(([, c]) => Math.hypot(c[0] - p[0], c[1] - p[1]) < 22);
+function textAt(x, y) { return eng.liveTexts().slice().reverse().find(q => { const t = placed(q), [w, h] = textBox(t), a = -t.rot * Math.PI / 180, X = x - t.x, Y = y - t.y; return Math.abs(X * Math.cos(a) - Y * Math.sin(a)) < w / 2 && Math.abs(X * Math.sin(a) + Y * Math.cos(a)) < h / 2; }); }
+function killText(q) { if (q) { eng.removeText(q); textUI(); } else { dropText(); } toast(q ? 'Teks dihapus. Tekan urungkan untuk mengembalikan' : 'Teks dihapus'); }
+function liftText(q) {
+  const t = placed(q); eng.removeText(q); setTool('teks'); txt = { ...t, lifted: true }; if (t.style === 'isi') setColor(t.color); $('tx').value = t.text; $('tf-' + t.font).checked = true; $(t.style === 'garis' ? 'ts-garis' : 'ts-isi').checked = true;
+  $('tx-size').value = t.size; $('tx-rot').value = t.rot; textUI(); $('tip').hidden = true; toast('Geser atau ubah teksnya, lalu tekan Pasang. Ketuk ✕ untuk menghapus'); eng.paint();
+}
 // Kotak yang dibutuhkan bentuk atau teks yang belum dipasang; kosong kalau semuanya masih di dalam kertas
 const penW = () => state.sets.pena?.size || TOOLS.pena.size;
 function needBox() {
@@ -353,19 +369,19 @@ eng.ghost = () => { const q = needBox(); return q && eng.room(...q); };
 eng.onfull = () => toast('Kertasnya sudah ukuran paling besar');
 function placeText() {
   placeShape();
-  if (!txt) return; const t = txt, [mx, my] = eng.makeRoom(...needBox()); txt = null; t.x += mx; t.y += my; rec.track('pena', state.a, t.x, t.y);
+  if (!txt) return; const t = txt, [mx, my] = eng.makeRoom(...needBox()); txt = null; t.x += mx; t.y += my; delete t.lifted; rec.track('pena', state.a, t.x, t.y);
   const [w, h] = textBox(t), a = t.rot * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 4, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 4;
   // batasi ke bagian yang ada di dalam kertas
   const x0 = Math.max(0, Math.floor(t.x - W / 2)), y0 = Math.max(0, Math.floor(t.y - H / 2)), x1 = Math.min(eng.w, Math.ceil(t.x + W / 2)), y1 = Math.min(eng.h, Math.ceil(t.y + H / 2));
   if (x1 > x0 && y1 > y0) {
     const c = document.createElement('canvas'); c.width = x1 - x0; c.height = y1 - y0; paintText(c.getContext('2d'), { ...t, x: t.x - x0, y: t.y - y0 }, state.a);
-    eng.stamp(c, x0, y0, t.style === 'garis'); if (t.style === 'isi') used(state.a);
+    eng.stamp(c, x0, y0, t.style === 'garis', { ...t, color: state.a }); if (t.style === 'isi') used(state.a);
   }
   eng.undoGrow(); eng.settleView();
   textUI(); eng.paint();
 }
 $('tx-size').oninput = e => { if (txt) { txt.size = +e.target.value; eng.paint(); } }; $('tx-rot').oninput = e => { if (txt) { const v = +e.target.value; txt.rot = Math.abs(v) < 3 ? 0 : v; eng.paint(); } };
-$('tx-edit').onclick = () => writeText(); $('tx-ok').onclick = () => { const g = txt?.style === 'garis'; placeText(); sound.hit('pasang'); setTool(g ? 'isi' : 'teks'); toast(g ? 'Teks terpasang. Sekarang warnai hurufnya' : 'Teks terpasang'); };
+$('tx-edit').onclick = () => writeText(); $('tx-ok').onclick = () => { const g = txt?.style === 'garis'; placeText(); sound.hit('pasang'); setTool(g ? 'isi' : 'teks'); toast(g ? 'Teks terpasang. Sekarang warnai hurufnya' : 'Teks terpasang. Ketuk ✕ untuk menghapusnya'); };
 
 /* ---------- bentuk garis ---------- */
 let shape = SHAPES.some(s => s[0] === mem.get('shape', 'bebas')) ? mem.get('shape', 'bebas') : 'bebas';
@@ -379,20 +395,20 @@ function strokeShape(c, s, width, color) { tracePath(c, s); c.lineWidth = width;
 function dropShape() { shp = null; eng.drop(); shapeUI(); eng.paint(); }
 function placeShape() {
   if (!shp) return; const was = eng.lifted;
-  if (was && was.lw === penW() && JSON.stringify(shp) === JSON.stringify(shapeOf(was))) { dropShape(); return; }      // tidak ada yang diubah
+  if (was && was.lw === penW() && rgbHex(was.c || hexRGB(HITAM)) === state.a && JSON.stringify(shp) === JSON.stringify(shapeOf(was))) { dropShape(); return; }      // tidak ada yang diubah
   const s = shp, lw = penW(), q = needBox(); if (q) moveShape(s, ...eng.makeRoom(...q)); shp = null;
   const c = document.createElement('canvas'); c.width = eng.w; c.height = eng.h; const x = c.getContext('2d', { willReadFrequently: true }); strokeShape(x, s, lw, '#000');
   // cari kotak terkecil yang berisi garis
   const d = x.getImageData(0, 0, eng.w, eng.h).data; let x0 = eng.w, y0 = eng.h, x1 = -1, y1 = -1;
   for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i]) { const u = n % eng.w, v = n / eng.w | 0; if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
-  if (x1 >= 0) { const k = document.createElement('canvas'); k.width = x1 - x0 + 1; k.height = y1 - y0 + 1; k.getContext('2d').drawImage(c, -x0, -y0); eng.setShape(k, x0, y0, s, lw); } else eng.setShape();
+  if (x1 >= 0) { const k = document.createElement('canvas'); k.width = x1 - x0 + 1; k.height = y1 - y0 + 1; k.getContext('2d').drawImage(c, -x0, -y0); eng.setShape(k, x0, y0, s, lw, hexRGB(state.a)); if (state.a !== HITAM) used(state.a); } else eng.setShape();
   eng.undoGrow(); if (!act) eng.settleView(); shapeUI(); eng.paint();
 }
 // Bentuk yang sudah terpasang bisa diketuk lagi untuk digeser atau diubah
 const shapeOf = q => { const s = copyShape(q.s); moveShape(s, q.dx, q.dy); return s; };
 function liftAt(x, y, touch) {
   const i = pickShape(eng.shapes.map(shapeOf), x, y, 1 / eng.view.s, touch); if (i < 0) return false;
-  const q = eng.shapes[i]; shape = q.s.kind; mem.set('shape', shape); (state.sets.pena ||= { size: TOOLS.pena.size, op: TOOLS.pena.op }).size = q.lw; setTool('pena');
+  const q = eng.shapes[i]; shape = q.s.kind; mem.set('shape', shape); (state.sets.pena ||= { size: TOOLS.pena.size, op: TOOLS.pena.op }).size = q.lw; setTool('pena'); setColor(rgbHex(q.c || hexRGB(HITAM)));
   shp = shapeOf(q); toast(eng.hasColor(q) ? 'Geser bentuknya. Warnanya tetap di tempat lama' : 'Geser bentuknya, lalu tekan Pasang'); eng.lift(q); shapeUI(); eng.paint(); return true;
 }
 $('sh-no').onclick = dropShape; $('sh-ok').onclick = () => { placeShape(); sound.hit('pasang'); toast('Terpasang. Ketuk lagi bentuknya kalau mau digeser'); };
@@ -408,7 +424,8 @@ eng.overlay = c => {
     const v = eng.view, [w, h] = textBox(txt); c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); paintText(c, txt, state.a);
     c.translate(txt.x, txt.y); c.rotate(txt.rot * Math.PI / 180); c.setLineDash([8 / v.s, 6 / v.s]); c.lineWidth = 1.8 / v.s; c.strokeStyle = '#3a7bd5'; c.strokeRect(-w / 2, -h / 2, w, h); c.restore();
   }
-  if (shp) { const v = eng.view; c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); strokeShape(c, shp, cfg().size, '#2a2233'); c.restore(); drawHandles(c, shp, v); }
+  for (const [, [x, y]] of crosses()) { c.beginPath(); c.arc(x, y, 14, 0, 7); c.fillStyle = '#d63d44'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke(); c.beginPath(); c.moveTo(x - 5, y - 5); c.lineTo(x + 5, y + 5); c.moveTo(x + 5, y - 5); c.lineTo(x - 5, y + 5); c.lineCap = 'round'; c.stroke(); }
+  if (shp) { const v = eng.view; c.save(); c.translate(v.x, v.y); c.scale(v.s, v.s); strokeShape(c, shp, cfg().size, state.a); c.restore(); drawHandles(c, shp, v); }
   if (k?.pick) {
     const t = Math.min(1, (performance.now() - dip) / 380), z = penSize();
     if ($('pen').checked) drawPen(c, 'pipet', state[state.slot], k.x, k.y, act?.k === 'pick', z, 1 - (1 - t) ** 3, act?.k === 'pick' ? 1 - t * .6 : 0);
@@ -464,13 +481,14 @@ let hsv = [0, 0, 1];
 const swatch = (c, name) => { const b = el('button', { title: c }); b.setAttribute('aria-label', name || 'Warna ' + c); b.style.setProperty('--c', c); b.onclick = () => setColor(c); return b; };
 function drawMix() { const a = hexRGB(state.a), b = hexRGB(state.b); $('mix').replaceChildren(...Array.from({ length: 8 }, (_, i) => swatch(rgbHex(mixRGB(a, b, i / 7, eng.pigment)), 'Campuran ' + (i + 1)))); }
 function setColor(hex, from) {
-  state[state.slot] = hex; mem.set('a', state.a); mem.set('b', state.b);
+  state[state.slot] = hex; if (state.drawing) mem.set('penc', state.a); mem.set('a', state.drawing ? state.fill : state.a); mem.set('b', state.b); $('p-ink').hidden = !state.drawing || state.a === HITAM;
   if (from !== 'hsv') hsv = rgbHsv(hexRGB(hex));
   for (const k of ['a', 'b']) { const e = $('c' + k); e.style.setProperty('--c', state[k]); e.style.setProperty('--t', lum(state[k]) > 140 ? '#2a2233' : '#fff'); e.setAttribute('aria-pressed', state.slot === k); }
   $('chip').style.setProperty('--c', state.a); if (from !== 'hex') $('hex').value = hex; if (from !== 'hue') $('hue').value = hsv[0];
   $('sv').style.setProperty('--h', `hsl(${hsv[0]} 100% 50%)`); $('sv').setAttribute('aria-valuetext', hex); const d = $('sv').firstElementChild; d.style.left = hsv[1] * 100 + '%'; d.style.top = (1 - hsv[2]) * 100 + '%'; d.style.background = hex;
-  markerName(); if (txt) eng.paint(); drawMix(); if ((!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet', 'teks'].includes(state.tool)) setTool('alkohol');
+  markerName(); if (txt || shp) eng.paint(); drawMix(); if (from !== 'tool' && (!TOOLS[state.tool] || TOOLS[state.tool].erase || state.tool === 'blend') && cur && !['isi', 'gradasi', 'pipet', 'teks'].includes(state.tool)) setTool('alkohol');
 }
+$('p-ink').onclick = () => { state.slot = 'a'; setColor(HITAM); };
 $('ca').onclick = () => { state.slot = 'a'; setColor(state.a); }; $('cb').onclick = () => { state.slot = 'b'; setColor(state.b); };
 $('cswap').onclick = () => { [state.a, state.b] = [state.b, state.a]; setColor(state[state.slot]); };
 $('hue').oninput = e => { hsv[0] = +e.target.value; if (hsv[1] < .05) hsv[1] = .7; if (hsv[2] < .1) hsv[2] = .9; setColor(rgbHex(hsvRgb(...hsv)), 'hsv'); };
@@ -526,14 +544,14 @@ cv.addEventListener('pointerdown', e => {
   if (t === 'geser' || space || e.button === 1 || (penSeen && e.pointerType === 'touch')) { act = { k: 'pan', p, tap: t === 'geser' && !space && !e.button && [x, y] }; return; }
   if (e.button) return;
   if (t === 'pipet' || e.altKey) { act = { k: 'pick' }; dip = performance.now(); pick(x, y); ring(p, e); return; }
-  if (t === 'teks') { act = txt ? { k: 'teks', dx: txt.x - x, dy: txt.y - y } : { k: 'tulis', x, y, p }; return; }
+  if (t === 'teks') { const c = crossAt(p); if (c) { act = { k: 'x', q: c[0], p }; return; } act = txt ? { k: 'teks', dx: txt.x - x, dy: txt.y - y } : { k: 'tulis', x, y, p }; return; }
   if (t === 'isi' || t === 'gradasi') { act = { k: t, x, y, p }; return; }
   if (t === 'pena' && shape !== 'bebas') {
     const id = shp && hitShape(shp, x, y, 1 / eng.view.s, e.pointerType !== 'mouse');
     act = id ? { k: 'ubah', id, from: { s: copyShape(shp), x, y } } : { k: 'baru', x, y, p }; ring(p, e); return;
   }
   const c = cfg(), color = hexRGB(state.a);
-  rec.track(t, state.a, x, y); if (eng.begin(t, x, y, { color, size: c.size, opacity: c.op / 100, pressure: press(e) })) { act = { k: 'draw' }; sound.start(t); if (!TOOLS[t].erase && !TOOLS[t].line && t !== 'blend') used(state.a); }
+  rec.track(t, state.a, x, y); if (eng.begin(t, x, y, { color, size: c.size, opacity: c.op / 100, pressure: press(e) })) { act = { k: 'draw' }; sound.start(t); if (!TOOLS[t].erase && (!TOOLS[t].line || state.a !== HITAM) && t !== 'hapusgaris' && t !== 'blend') used(state.a); }
   ring(p, e);
 });
 const ring = (p, e) => { const T = TOOLS[state.tool], touch = e.pointerType === 'touch'; if (act?.k === 'pick' || (state.tool === 'pipet' && !act && !touch)) { const c = eng.pick(...eng.toDoc(...p)); eng.cursor = { x: p[0], y: p[1], r: 0, pick: true, touch, hex: c && rgbHex(c) }; eng.paint(); return; } if (state.tool === 'isi' && !touch && $('pen').checked && act?.k !== 'pan') { eng.cursor = { x: p[0], y: p[1], r: 0, pail: true }; eng.paint(); return; } eng.cursor = T && (e.pointerType !== 'touch' || act?.k === 'draw') ? { x: p[0], y: p[1], r: cfg().size / 2, pen: true } : null; eng.paint(); };
@@ -572,8 +590,10 @@ const up2 = (e, cancelled) => {
     if (doubleTap(e, a.p, a)) return; rec.trim(); rec.track('isi', state.a, a.x, a.y); if (eng.fill(a.x, a.y, hexRGB(state.a))) { used(state.a); sound.hit('isi'); if (tap2) tap2.filled = true; pourT = performance.now(); if (e.pointerType === 'touch' && $('pen').checked) { const k = eng.cursor = { x: a.p[0], y: a.p[1], r: 0, pail: true, touch: true }; setTimeout(() => { if (eng.cursor === k) { eng.cursor = null; eng.paint(); } }, 520); } }
   }
   if (a.k === 'pan' && a.tap && !cancelled && Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) < 8 && liftAt(...a.tap, e.pointerType !== 'mouse')) return;
+  if (a.k === 'pan' && a.tap && !cancelled && far < 8) { const q = textAt(...a.tap); if (q) { liftText(q); return; } }
   if (a.k === 'pan' && !cancelled && far < 8 && !e.button && doubleTap(e, a.p, a)) return;
-  if (a.k === 'tulis' && far < 24) writeText(a.x, a.y);
+  if (a.k === 'x' && far < 20) { killText(a.q); return; }
+  if (a.k === 'tulis' && far < 24) { const q = textAt(a.x, a.y); if (q) { liftText(q); return; } writeText(a.x, a.y); }
   if (a.k === 'gradasi') {
     eng.cursor = null; const [x, y] = eng.toDoc(...p);
     if (far < 8) toast(TIP.gradasi); else if (rec.trim(), rec.track('gradasi', state.a, a.x, a.y), rec.track('gradasi', state.a, x, y), eng.fill(a.x, a.y, hexRGB(state.a), { x, y, color: hexRGB(state.b) })) { used(state.b); used(state.a); sound.hit('gradasi'); }
@@ -598,6 +618,7 @@ addEventListener('keydown', e => {
   if (k === ' ' && !e.target.matches('button,input')) { e.preventDefault(); space = true; cv.classList.add('hand'); return; }
   if (k === '0') eng.fit(); if (k === '+' || k === '=') eng.zoomAt(1.25); if (k === '-') eng.zoomAt(.8); if (k === 'x') $('cswap').click();
   if ((k === '[' || k === ']') && TOOLS[state.tool]) { const c = cfg(); c.size = Math.min(400, Math.max(2, c.size * (k === ']' ? 1.15 : 1 / 1.15))); $('size').value = fromSize(c.size); outs(); if (eng.cursor) { eng.cursor.r = c.size / 2; eng.paint(); } }
+  if (txt && ['escape', 'delete', 'backspace'].includes(k)) { e.preventDefault(); if (k === 'escape') undoText(); else killText(null); return; }
   if (shp && k === 'enter' && !e.target.matches('button')) { placeShape(); return; } if (shp && ['escape', 'delete', 'backspace'].includes(k)) { e.preventDefault(); if (k !== 'escape' && eng.lifted) { shp = null; eng.setShape(); shapeUI(); } else dropShape(); return; }
   if (k === 'v') $('before').click(); if (k === 'n') $('pen').click(); if (k === 'c') $('lines').click();
   const t = LIST.find(t => t && t[2] === k); if (t) { setTool(t[0]); if (t[0] === 'teks' && !txt) { e.preventDefault(); writeText(); } }

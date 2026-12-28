@@ -29,7 +29,7 @@ const DRAW = {
   },
   blend(c) { poly(c, [[0, 0], [-8, -34], [8, -34]], '#d8d2dd'); box(c, 16, -34, -134, '#f7f3ee'); c.globalAlpha = .35; for (let y = -44; y > -130; y -= 14) { c.beginPath(); c.moveTo(-8, y); c.lineTo(8, y - 8); c.stroke(); } c.globalAlpha = 1; shade(c, 16, -34, -134); poly(c, [[-8, -134], [0, -164], [8, -134]], '#e9e4ec'); },
   hapus(c) { c.beginPath(); c.moveTo(-15, -44); c.lineTo(-15, -8); c.quadraticCurveTo(-14, 0, -4, 0); c.lineTo(8, 0); c.quadraticCurveTo(15, -1, 15, -9); c.lineTo(15, -44); c.closePath(); c.fillStyle = '#ffb7cf'; c.fill(); c.stroke(); box(c, 32, -36, -112, '#4a8fd8', 3); box(c, 32, -62, -82, '#fbf8ff'); shade(c, 32, -36, -112); },
-  pena(c) { box(c, 3, -1, -12, METAL); poly(c, [[-7, -34], [-3, -12], [3, -12], [7, -34]], '#8a8396'); box(c, 16, -34, -150, '#38304a', 4); box(c, 16, -48, -54, '#ffd23f'); shade(c, 16, -34, -150); },
+  pena(c, k = INK) { box(c, 3, -1, -12, k === INK ? METAL : k); poly(c, [[-7, -34], [-3, -12], [3, -12], [7, -34]], '#8a8396'); box(c, 16, -34, -150, '#38304a', 4); box(c, 16, -48, k === INK ? -54 : -70, k === INK ? '#ffd23f' : k); shade(c, 16, -34, -150); },
 };
 DRAW.hapusgaris = DRAW.hapus;
 // Pipet kaca. level 0..1 = seberapa penuh tabungnya oleh warna yang sudah diambil.
