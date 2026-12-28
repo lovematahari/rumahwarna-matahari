@@ -467,7 +467,7 @@ const panel = o => { $('panel').classList.toggle('open', o); $('chip').setAttrib
 $('chip').onclick = () => panel(); $('cclose').onclick = () => panel(false);
 
 /* ---------- proses mewarnai ---------- */
-const player = createPlayer({ $, icon, mem, download: (n, b) => store.download(n, b) });
+const player = createPlayer({ $, icon, mem, download: (n, b) => store.download(n, b), quiet: on => { if (cur) sound.active(on ? false : 'editor'); } });
 $('proses').onclick = async () => { placeText(); placeShape(); setBefore(false); const work = cur, s = await rec.steps(); if (work === cur && !$('d-rep').open) player(s, $('title').value.trim() || 'Karyaku', true); };
 $('rp-on').checked = rec.on; $('rp-on').onchange = e => { rec.on = e.target.checked; mem.set('rekam', rec.on); };
 

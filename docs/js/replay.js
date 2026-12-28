@@ -1,3 +1,4 @@
+import { SONGS, soundtrack } from './sound.js';
 // Proses mewarnai: direkam sebagai foto kecil tiap langkah, diputar ulang, lalu dijadikan video.
 // Rekaman tersimpan di perangkat ini saja (IndexedDB), tidak ikut ke akun.
 const SIDE = 960, MAX = 300, KEEP = 300e6, INK = '#2a2233';      // KEEP: batas semua rekaman di satu perangkat
@@ -92,43 +93,61 @@ export async function makeFilm(steps, { title = '', shape = 'gambar', target = 2
 
 /* ---------- jadi video ---------- */
 const CODECS = [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['vp09.00.40.08', 'vp9']];
-export async function encode(film, tick = () => {}, stop = { aborted: false }) {
+const AAC = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2';
+async function audioKind() {
+  if (!window.AudioEncoder) return null;
+  for (const [codec, kind] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) { const cfg = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 }; if ((await AudioEncoder.isConfigSupported(cfg).catch(() => ({}))).supported) return { cfg, kind }; }
+  return null;
+}
+// audio: AudioBuffer atau null; ctx: AudioContext, hanya dipakai jalur rekam langsung
+export async function encode(film, tick = () => {}, stop = { aborted: false }, audio = null, ctx = null) {
   const cv = document.createElement('canvas'); cv.width = film.w; cv.height = film.h; const x = cv.getContext('2d', { alpha: false }), halt = () => { if (stop.aborted) throw new DOMException('batal', 'AbortError'); };
-  if (window.VideoEncoder) for (const [codec, kind] of CODECS) {
+  const canRec = t => window.MediaRecorder && cv.captureStream && MediaRecorder.isTypeSupported(t), ak = audio && await audioKind();
+  // AAC paling aman untuk TikTok dan WhatsApp. Kalau hanya perekam yang bisa membuatnya (Safari lama), pakai perekam.
+  const live = audio && ctx && ak?.kind !== 'aac' && canRec(AAC);
+  if (window.VideoEncoder && !live && (!audio || ak)) for (const [codec, kind] of CODECS) {
     const cfg = { codec, width: film.w, height: film.h, bitrate: 6e6, framerate: FPS }; if (!(await VideoEncoder.isConfigSupported(cfg).catch(() => ({}))).supported) continue;
-    const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer.js'), mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: kind, width: film.w, height: film.h, frameRate: FPS }, fastStart: 'in-memory' });
-    let bad = null; const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => bad = e });
+    const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer.js'), mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: kind, width: film.w, height: film.h, frameRate: FPS }, ...(ak && { audio: { codec: ak.kind, numberOfChannels: 2, sampleRate: 48000 } }), fastStart: 'in-memory' });
+    let bad = null, heard = 0; const snd = ak && new AudioEncoder({ output: (c, m) => mux.addAudioChunk(c, m), error: e => bad = e }), size = 4800;
+    const hear = until => { while (snd && heard < Math.min(audio.length, until * 48000)) { const n = Math.min(size, audio.length - heard), d = new Float32Array(n * 2); for (const k of [0, 1]) d.set(audio.getChannelData(k).subarray(heard, heard + n), n * k); const a = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(heard / 48000 * 1e6), data: d }); snd.encode(a); a.close(); heard += n; } };
+    const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => bad = e });
     try {
-      enc.configure(cfg); const N = Math.round(film.time * FPS);
+      enc.configure(cfg); snd?.configure(ak.cfg); const N = Math.round(film.time * FPS);
       for (let i = 0; i < N; i++) {
-        await film.draw(x, i / FPS); halt(); if (bad) throw bad; const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close(); tick((i + 1) / N);
+        await film.draw(x, i / FPS); halt(); if (bad) throw bad; hear(i / FPS + .4); const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close(); tick((i + 1) / N);
         while (enc.encodeQueueSize > 6 && !bad) await new Promise(r => setTimeout(r, 4)); if (i % 8 === 0) await new Promise(r => setTimeout(r));
       }
-      await enc.flush(); if (bad) throw bad; mux.finalize(); return new Blob([mux.target.buffer], { type: 'video/mp4' });
-    } catch (e) { if (e.name === 'AbortError') throw e; console.warn(codec, e); } finally { if (enc.state !== 'closed') enc.close(); }
+      hear(Infinity); await Promise.all([enc.flush(), snd?.flush()]); if (bad) throw bad; mux.finalize(); return new Blob([mux.target.buffer], { type: 'video/mp4' });
+    } catch (e) { if (e.name === 'AbortError') throw e; console.warn(codec, e); } finally { for (const q of [enc, snd]) if (q && q.state !== 'closed') q.close(); }
   }
   // peramban lama: direkam sambil diputar, jadi lamanya sama dengan videonya
-  const type = window.MediaRecorder && cv.captureStream && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)); if (!type) throw new Error('Peramban ini belum bisa membuat video. Coba Chrome atau Safari terbaru.');
-  await film.draw(x, 0); const rec = new MediaRecorder(cv.captureStream(FPS), { mimeType: type, videoBitsPerSecond: 6e6 }), parts = [], fin = new Promise(ok => rec.onstop = ok); rec.ondataavailable = e => e.data.size && parts.push(e.data); rec.start(500); const t0 = performance.now();
-  try { for (;;) { const t = (performance.now() - t0) / 1000; await film.draw(x, Math.min(t, film.time)); halt(); tick(Math.min(1, t / film.time)); if (t >= film.time) break; await new Promise(r => setTimeout(r, 1000 / FPS)); } } finally { rec.stop(); }
+  const type = [...(audio && ctx ? [AAC, 'video/mp4', 'video/webm;codecs=vp9,opus'] : []), 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(canRec); if (!type) throw new Error('Peramban ini belum bisa membuat video. Coba Chrome atau Safari terbaru.');
+  const flow = cv.captureStream(FPS); let src = null; if (audio && ctx) { await ctx.resume().catch(() => {}); const to = ctx.createMediaStreamDestination(); src = ctx.createBufferSource(); src.buffer = audio; src.connect(to); flow.addTrack(to.stream.getAudioTracks()[0]); }
+  await film.draw(x, 0); const rec = new MediaRecorder(flow, { mimeType: type, videoBitsPerSecond: 6e6 }), parts = [], fin = new Promise(ok => rec.onstop = ok); rec.ondataavailable = e => e.data.size && parts.push(e.data); rec.start(500); src?.start(); const t0 = performance.now();
+  try { for (;;) { const t = (performance.now() - t0) / 1000; await film.draw(x, Math.min(t, film.time)); halt(); tick(Math.min(1, t / film.time)); if (t >= film.time) break; await new Promise(r => setTimeout(r, 1000 / FPS)); } } finally { rec.stop(); try { src?.stop(); } catch { /* belum mulai */ } }
   await fin; return new Blob(parts, { type: type.split(';')[0] });
 }
 
 /* ---------- jendela pemutar ---------- */
-export function createPlayer({ $, icon, mem, download }) {
-  const d = $('d-rep'), cv = $('rp'), x = cv.getContext('2d', { alpha: false }), opt = mem.get('proses', { shape: 'gambar', target: 20 });
-  let steps = [], title = '', film = null, t = 0, playing = false, tok = 0, job = null, file = null;
+export function createPlayer({ $, icon, mem, download, quiet = () => {} }) {
+  const d = $('d-rep'), cv = $('rp'), x = cv.getContext('2d', { alpha: false }), opt = { shape: 'gambar', target: 20, song: 'ceria', ...mem.get('proses', {}) };
+  let steps = [], title = '', film = null, t = 0, playing = false, tok = 0, job = null, file = null, tape = null, ctx = null, src = null, from0 = 0, at0 = 0;
+  const mute = () => { try { src?.stop(); } catch { /* sudah berhenti */ } src?.disconnect(); src = null; };
+  const sing = () => { mute(); if (!playing || !tape || !ctx || !film || t >= film.time) return; src = ctx.createBufferSource(); src.buffer = tape; src.connect(ctx.destination); from0 = t; at0 = ctx.currentTime; src.start(0, t); };
+  const tune = sec => opt.song === '-' ? Promise.resolve(null) : soundtrack(opt.song, sec).catch(e => { console.warn('Musik gagal dibuat', e); return null; });
+  $('rp-song').append(...[['-', 'Tanpa musik'], ...SONGS].map(([v, name]) => new Option(name, v))); if (![...$('rp-song').options].some(o => o.value === opt.song)) opt.song = 'ceria'; $('rp-song').value = opt.song;
+  $('rp-song').onchange = e => { opt.song = e.target.value; mem.set('proses', opt); if (job) job.aborted = true; build(); };
   const face = () => { $('rp-play').innerHTML = icon(playing ? 'jeda' : 'putar'); $('rp-play').setAttribute('aria-label', playing ? 'Jeda' : 'Putar'); };
   async function run() {
-    const me = ++tok; let before = performance.now(); face();
+    const me = ++tok; let before = performance.now(); face(); sing();
     while (me === tok && film) {
       const f = film; f.ahead(t); try { await f.draw(x, t); } catch { if (me !== tok) return; } if (me !== tok) return; $('rp-seek').value = t / f.time * 1000; if (!playing) return;
-      await new Promise(requestAnimationFrame); const now = performance.now(); t += Math.min(.1, (now - before) / 1000); before = now; if (t >= f.time) { t = f.time; playing = false; face(); }
+      await new Promise(requestAnimationFrame); const now = performance.now(); t = src && ctx.state === 'running' ? from0 + Math.max(0, ctx.currentTime - at0) : t + Math.min(.1, (now - before) / 1000); before = now; if (t >= f.time) { t = f.time; playing = false; mute(); face(); }
     }
   }
   async function build(from = 0) {
-    tok++; const old = film; film = null; file = null; $('rp-share').hidden = true; const f = await makeFilm(steps, { title, ...opt }); old?.close(); if (!d.open) return f.close(); film = f; cv.width = f.w; cv.height = f.h; t = from; playing = true;
-    $('rp-info').textContent = `${steps.length} langkah, videonya ${Math.round(f.time)} detik`; run();
+    tok++; mute(); tape = null; const old = film; film = null; file = null; $('rp-get').textContent = 'Unduh video'; $('rp-err').textContent = ''; $('rp-share').hidden = true; const f = await makeFilm(steps, { title, ...opt }); old?.close(); if (!d.open) return f.close(); film = f; cv.width = f.w; cv.height = f.h; t = from; playing = true;
+    $('rp-info').textContent = `${steps.length} langkah, videonya ${Math.round(f.time)} detik`; run(); const s = await tune(f.time); if (film === f) { tape = s; if (playing) sing(); }
   }
   for (const [name, key] of [['rshape', 'shape'], ['rlen', 'target']]) for (const r of d.querySelectorAll(`[name=${name}]`)) { r.checked = String(opt[key]) === r.value; r.onchange = () => { opt[key] = key === 'target' ? +r.value : r.value; mem.set('proses', opt); job && (job.aborted = true); build(); }; }
   $('rp-play').onclick = () => { if (!film) return; if (!playing && t >= film.time) t = 0; playing = !playing; run(); };
@@ -136,15 +155,15 @@ export function createPlayer({ $, icon, mem, download }) {
   const fileName = b => title.replace(/[\\/:*?"<>|]+/g, '-') + ' - proses.' + (b.type.includes('webm') ? 'webm' : 'mp4');
   $('rp-get').onclick = async () => {
     if (job) { job.aborted = true; return; } if (!film) return; if (file) { download(fileName(file), file); return; }
-    const me = job = { aborted: false }; playing = false; tok++; face(); const f = await makeFilm(steps, { title, ...opt }); $('rp-err').textContent = '';
+    const me = job = { aborted: false }; playing = false; tok++; mute(); face(); $('rp-get').textContent = 'Menyiapkan…'; const f = await makeFilm(steps, { title, ...opt }); $('rp-err').textContent = '';
     try {
-      const b = await encode(f, p => { $('rp-get').textContent = `Membuat video ${Math.round(p * 100)}% (ketuk untuk batal)`; }, me); if (me.aborted) return; file = b; await download(fileName(b), b);
+      const music = await tune(f.time); if (me.aborted) return; const b = await encode(f, p => { $('rp-get').textContent = `Membuat video ${Math.round(p * 100)}% (ketuk untuk batal)`; }, me, music, ctx); if (me.aborted) return; file = b; await download(fileName(b), b);
       const s = new File([b], fileName(b), { type: b.type }); $('rp-share').hidden = !navigator.canShare?.({ files: [s] }); $('rp-share').onclick = () => navigator.share({ files: [s] }).catch(() => {});
-      $('rp-err').textContent = `Videonya terunduh (${(b.size / 1e6).toFixed(1).replace('.', ',')} MB).`;
+      $('rp-err').textContent = `${opt.song !== '-' && !music ? 'Musiknya gagal dibuat, jadi videonya tanpa suara. ' : ''}Videonya terunduh (${(b.size / 1e6).toFixed(1).replace('.', ',')} MB).`;
     } catch (e) { if (e.name !== 'AbortError') $('rp-err').textContent = e.message; } finally { f.close(); if (job === me) job = null; $('rp-get').textContent = file ? 'Unduh lagi' : 'Unduh video'; }
   };
-  d.addEventListener('close', () => { tok++; playing = false; if (job) job.aborted = true; film?.close(); film = null; steps = []; file = null; cv.width = cv.height = 1; });
+  d.addEventListener('close', () => { tok++; playing = false; mute(); tape = null; ctx?.suspend(); quiet(false); if (job) job.aborted = true; film?.close(); film = null; steps = []; file = null; cv.width = cv.height = 1; });
   return function show(list, name, editing) {
-    steps = list; title = name; $('rp-rec').hidden = !editing; $('rp-err').textContent = ''; $('rp-get').textContent = 'Unduh video'; const ok = list.length > 1; $('rp-main').hidden = !ok; $('rp-none').hidden = ok; $('rp-share').hidden = true; d.showModal(); if (ok) build();
+    steps = list; title = name; $('rp-rec').hidden = !editing; $('rp-err').textContent = ''; $('rp-get').textContent = 'Unduh video'; const ok = list.length > 1; $('rp-main').hidden = !ok; $('rp-none').hidden = ok; $('rp-share').hidden = true; d.showModal(); if (!ok) return; quiet(true); const A = window.AudioContext || window.webkitAudioContext; if (A) { ctx ||= new A(); ctx.resume().catch(() => {}); } build();
   };
 }

@@ -47,7 +47,7 @@ Wajib pakai HTTPS di internet. Belum ada: reset kata sandi dan verifikasi email 
 
 ## Proses mewarnai
 
-`docs/js/replay.js` merekam tiap langkah sebagai foto kecil (maksimal 300 per karya), memutarnya ulang, dan membuat video MP4 di peramban. Rekaman hanya ada di perangkat itu (IndexedDB `rw-proses`, batas sekitar 300 MB), tidak ikut ke akun. Pembuat MP4: `mp4-muxer` (MIT) di `docs/js/vendor`.
+`docs/js/replay.js` merekam tiap langkah sebagai foto kecil (maksimal 300 per karya), memutarnya ulang, dan membuat video MP4 di peramban, dengan musik dari `sound.js`. Rekaman hanya ada di perangkat itu (IndexedDB `rw-proses`, batas sekitar 300 MB), tidak ikut ke akun. Pembuat MP4: `mp4-muxer` (MIT) di `docs/js/vendor`.
 
 ## Pintasan
 

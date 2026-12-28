@@ -162,6 +162,14 @@ export function brush(c, out) {
 }
 
 // set: { bg, kind, fx, vol }. Peramban baru mengizinkan suara setelah layar disentuh, jadi wake() dipanggil dari ketukan.
+// Lagu utuh untuk video: dirender lebih cepat dari waktu nyata, keras suaranya disamakan, lalu memudar di akhir.
+const tapes = new Map();
+export async function soundtrack(name, sec) {
+  let t = tapes.get(name); if (!t || t.sec < sec) { t = { sec: Math.max(sec, 20) }; const c = new OfflineAudioContext(2, Math.ceil(t.sec * 48000), 48000), m = STYLE[name] ? song(c, c.destination, name) : music(c, c.destination); m.fill(t.sec); t.buf = c.startRendering(); t.buf.catch(() => tapes.delete(name)); tapes.set(name, t); }
+  const b = await t.buf, n = Math.round(sec * b.sampleRate), o = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: b.sampleRate }), ch = [0, 1].map(k => b.getChannelData(k).slice(0, n)); let top = .05; for (const d of ch) for (let i = 0; i < n; i++) top = Math.max(top, Math.abs(d[i]));
+  const g = .85 / top, a = b.sampleRate * .04, z = b.sampleRate * 1.8; ch.forEach((d, k) => { for (let i = 0; i < n; i++) d[i] *= g * Math.min(1, i / a, (n - i) / z); o.copyToChannel(d, k); }); return o;
+}
+
 export function createSound(set) {
   let c = null, master, bg = null, tool, active = false, timer = 0, sleepT = 0;
   const effects = () => active === 'game' ? set.gfx : set.fx;      // game punya pilihan efek sendiri
